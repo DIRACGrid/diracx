@@ -149,6 +149,25 @@ The URL for the SQL database TaskQueueDB.
 
 The URL for the SQL database TransformationDB.
 
+### `DIRACX_DB_POOL_SIZE`
+
+*Optional*, default value: `5`
+The number of connections to keep open in each SQL database pool.
+
+### `DIRACX_DB_MAX_OVERFLOW`
+
+*Optional*, default value: `10`
+The number of extra connections allowed in each SQL database pool.
+
+### `DIRACX_DB_POOL_TIMEOUT`
+
+*Optional*, default value: `30.0`
+The number of seconds to wait for a connection from a SQL database pool.
+
+Fractional values are accepted, matching SQLAlchemy's `pool_timeout`,
+although sub-second precision is subject to the limitations of Python
+time functions.
+
 ## AuthSettings
 
 Settings for the authentication service.

@@ -29,7 +29,13 @@ from diracx.core.models import (
     SortSpec,
     VectorSearchOperator,
 )
-from diracx.core.settings import FactorySettings, SqlalchemyDsn
+from diracx.core.settings import (
+    DEFAULT_SQL_DB_MAX_OVERFLOW,
+    DEFAULT_SQL_DB_POOL_SIZE,
+    DEFAULT_SQL_DB_POOL_TIMEOUT,
+    FactorySettings,
+    SqlalchemyDsn,
+)
 from diracx.db.exceptions import DBUnavailableError
 from diracx.db.sql.utils.types import SmarterDateTime
 
@@ -105,7 +111,14 @@ class BaseSQLDB(metaclass=ABCMeta):
     # TODO: Make metadata an abstract property
     metadata: MetaData
 
-    def __init__(self, db_url: str) -> None:
+    def __init__(
+        self,
+        db_url: str,
+        *,
+        pool_size: int = DEFAULT_SQL_DB_POOL_SIZE,
+        max_overflow: int = DEFAULT_SQL_DB_MAX_OVERFLOW,
+        pool_timeout: float = DEFAULT_SQL_DB_POOL_TIMEOUT,
+    ) -> None:
         # We use a ContextVar to make sure that self._conn
         # is specific to each context, and avoid parallel
         # route executions to overlap
@@ -114,6 +127,11 @@ class BaseSQLDB(metaclass=ABCMeta):
         )
         self._db_url = db_url
         self._engine: AsyncEngine | None = None
+        # Pool parameters; the application wiring passes the configured
+        # values from FactorySettings
+        self._pool_size = pool_size
+        self._max_overflow = max_overflow
+        self._pool_timeout = pool_timeout
 
     @classmethod
     def available_implementations(cls, db_name: str) -> list[type["BaseSQLDB"]]:
@@ -242,7 +260,16 @@ class BaseSQLDB(metaclass=ABCMeta):
         # Set the pool_recycle to 30mn
         # That should prevent the problem of MySQL expiring connection
         # after 60mn by default
-        engine = create_async_engine(self._db_url, pool_recycle=60 * 30)
+        pool_args: dict[str, Any] = {"pool_recycle": 60 * 30}
+        # The sqlite dialects use StaticPool which does not accept these
+        # arguments (sqlite is only used for testing)
+        if not self._db_url.startswith("sqlite"):
+            pool_args |= {
+                "pool_size": self._pool_size,
+                "max_overflow": self._max_overflow,
+                "pool_timeout": self._pool_timeout,
+            }
+        engine = create_async_engine(self._db_url, **pool_args)
         self._engine = engine
         try:
             yield

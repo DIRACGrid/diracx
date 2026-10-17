@@ -494,6 +494,16 @@ class OTELSettings(ServiceSettingsBase):
     """
 
 
+DEFAULT_SQL_DB_POOL_SIZE = 5
+"""Default number of connections kept open in each SQL database pool."""
+
+DEFAULT_SQL_DB_MAX_OVERFLOW = 10
+"""Default number of extra connections allowed in each SQL database pool."""
+
+DEFAULT_SQL_DB_POOL_TIMEOUT = 30.0
+"""Default number of seconds to wait for a connection from a SQL database pool."""
+
+
 class FactorySettings(ServiceSettingsBase):
     """Factory settings.
 
@@ -535,6 +545,32 @@ class FactorySettings(ServiceSettingsBase):
 
     sql_dbs: dict[str, str] = Field(default_factory=dict)
     """The following environment variables configure the SQL database connections."""
+
+    sql_db_pool_size: int = Field(
+        default=DEFAULT_SQL_DB_POOL_SIZE,
+        validation_alias="DIRACX_DB_POOL_SIZE",
+        ge=1,
+    )
+    """The number of connections to keep open in each SQL database pool."""
+
+    sql_db_max_overflow: int = Field(
+        default=DEFAULT_SQL_DB_MAX_OVERFLOW,
+        validation_alias="DIRACX_DB_MAX_OVERFLOW",
+        ge=0,
+    )
+    """The number of extra connections allowed in each SQL database pool."""
+
+    sql_db_pool_timeout: float = Field(
+        default=DEFAULT_SQL_DB_POOL_TIMEOUT,
+        validation_alias="DIRACX_DB_POOL_TIMEOUT",
+        gt=0,
+    )
+    """The number of seconds to wait for a connection from a SQL database pool.
+
+    Fractional values are accepted, matching SQLAlchemy's ``pool_timeout``,
+    although sub-second precision is subject to the limitations of Python
+    time functions.
+    """
 
     @model_validator(mode="before")
     @classmethod
