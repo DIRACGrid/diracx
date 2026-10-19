@@ -270,19 +270,15 @@ def find_missing_overrides(
     """
     from diracx.db.os.utils import BaseOSDB
     from diracx.db.sql.utils import BaseSQLDB
+    from diracx.db.urls import db_env_var
 
     missing: list[str] = []
     for sub in dependant.dependencies:
         if sub.call not in overrides:
             bound = getattr(sub.call, "__self__", None)
             if inspect.isclass(bound) and issubclass(bound, (BaseSQLDB, BaseOSDB)):
-                if db_name := bound.entry_point_name():
-                    env_var = (
-                        FactorySettings.sql_db_env_var
-                        if issubclass(bound, BaseSQLDB)
-                        else FactorySettings.os_db_env_var
-                    )
-                    missing.append(f"{env_var(db_name)} (for {bound.__name__})")
+                if env_var := db_env_var(bound):
+                    missing.append(f"{env_var} (for {bound.__name__})")
                 else:
                     missing.append(
                         f"{bound.__name__} (not registered as an entry point)"
@@ -305,11 +301,11 @@ def find_missing_db_env_vars(
     """
     from diracx.db.os.utils import BaseOSDB
     from diracx.db.sql.utils import BaseSQLDB
+    from diracx.db.urls import missing_db_env_vars
 
-    return BaseSQLDB.missing_env_vars(
-        _find_dependents(dependant, BaseSQLDB), sql_db_names
-    ) | BaseOSDB.missing_env_vars(
-        _find_dependents(dependant, BaseOSDB),  # type: ignore[type-abstract]
+    return missing_db_env_vars(
+        _find_dependents(dependant, BaseSQLDB) | _find_dependents(dependant, BaseOSDB),  # type: ignore[type-abstract]
+        sql_db_names,
         os_db_names,
     )
 

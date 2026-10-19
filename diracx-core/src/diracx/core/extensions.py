@@ -4,6 +4,7 @@ from __future__ import annotations
 
 __all__ = [
     "DiracEntryPoint",
+    "entry_point_name",
     "extensions_by_priority",
     "select_from_extension",
     "supports_extending",
@@ -104,6 +105,28 @@ def select_from_extension(*, group: str, name: str | None = None) -> list[EntryP
         for module_name in extensions_by_priority()
         for x in matches.get(module_name, [])
     ]
+
+
+def entry_point_name(obj: object, group: str) -> str | None:
+    """Return the name of the entry point of *group* that loads *obj*.
+
+    It differs from the name of *obj* when an extension overrides an entry
+    point, as the override is registered under the original name.
+
+    Args:
+        obj: Object to look for, e.g. a class.
+        group: Entry point group to search.
+
+    Returns:
+        The entry point name, or None if no entry point loads *obj*.
+    """
+    for entry_point in select_from_extension(group=group):
+        # Only load the candidates, the others may need missing extras
+        if entry_point.attr == getattr(obj, "__name__", None) and (
+            entry_point.load() is obj
+        ):
+            return entry_point.name
+    return None
 
 
 def supports_extending(

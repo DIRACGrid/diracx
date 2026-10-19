@@ -6,7 +6,7 @@ import contextlib
 import json
 import logging
 from abc import ABCMeta, abstractmethod
-from collections.abc import AsyncIterator, Collection, Iterable
+from collections.abc import AsyncIterator, Iterable
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Self
@@ -168,44 +168,6 @@ class BaseOSDB(metaclass=ABCMeta):
                     logger.error("Error loading connection parameters for %s", db_name)
                     raise
         return conn_kwargs
-
-    @classmethod
-    def entry_point_name(cls) -> str | None:
-        """Return the name of the entry point registering this database.
-
-        It differs from the class name when an extension overrides a
-        database, as the override is registered under the original name.
-
-        Returns:
-            The entry point name, or None if the class is not registered.
-        """
-        for entry_point in select_from_extension(group=DiracEntryPoint.OS_DB):
-            # Only load the candidates, the others may need missing extras
-            if entry_point.attr == cls.__name__ and entry_point.load() is cls:
-                return entry_point.name
-        return None
-
-    @classmethod
-    def missing_env_vars(
-        cls, db_classes: Iterable[type[Self]], configured_db_names: Collection[str]
-    ) -> set[str]:
-        """Return the variables to set so that the given DBs have a URL.
-
-        Args:
-            db_classes: DB classes that an enabled component uses.
-            configured_db_names: Names of the DBs that have a URL.
-
-        Returns:
-            The variable of every registered DB without a URL. Classes that
-            are not registered as entry points are left out: no variable can
-            enable them.
-        """
-        missing: set[str] = set()
-        for db_class in db_classes:
-            db_name = db_class.entry_point_name()
-            if db_name is not None and db_name not in configured_db_names:
-                missing.add(FactorySettings.os_db_env_var(db_name))
-        return missing
 
     @classmethod
     def session(cls) -> Self:
