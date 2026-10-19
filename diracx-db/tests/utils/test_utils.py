@@ -207,8 +207,11 @@ class TestAvailableUrls:
         # The extension registers its override under the same name, first
         extension_ep, base_ep = MagicMock(), MagicMock()
         extension_ep.name = base_ep.name = "dummy"
-        extension_ep.load.return_value = ExtensionOSDB
-        base_ep.load.return_value = DummyOSDB
+        extension_ep.attr, extension_ep.load.return_value = (
+            "ExtensionOSDB",
+            ExtensionOSDB,
+        )
+        base_ep.attr, base_ep.load.return_value = "DummyOSDB", DummyOSDB
         with patch(
             "diracx.db.os.utils.select_from_extension",
             return_value=[extension_ep, base_ep],

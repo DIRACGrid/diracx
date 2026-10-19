@@ -163,8 +163,9 @@ class BaseSQLDB(metaclass=ABCMeta):
         The list of available URLs is determined by the sql_dbs field
         in FactorySettings, which reads from environment variables
         prefixed with ``DIRACX_DB_URL_{DB_NAME}``. Databases without a URL
-        are skipped with a warning: the API server and the tasks worker refuse
-        to start if a router or task they enable uses one of them.
+        are skipped and logged at info level: the API server and the tasks
+        worker refuse to start if a router or task they enable uses one of
+        them.
 
         Returns:
             Mapping from database names to validated connection URLs.
@@ -176,8 +177,8 @@ class BaseSQLDB(metaclass=ABCMeta):
             db_name = entry_point.name
             # Get the field value from the SqlDBSettings model
             db_url = factory_settings.sql_dbs.get(db_name)
-            if db_url == "" or not db_url:
-                logger.warning(
+            if not db_url:
+                logger.info(
                     "%s found but no URL connection set: please set "
                     "%s env variable to enable it.",
                     db_name,
@@ -219,7 +220,8 @@ class BaseSQLDB(metaclass=ABCMeta):
             The entry point name, or None if the class is not registered.
         """
         for entry_point in select_from_extension(group=DiracEntryPoint.SQL_DB):
-            if entry_point.load() is cls:
+            # Only load the candidates, the others may need missing extras
+            if entry_point.attr == cls.__name__ and entry_point.load() is cls:
                 return entry_point.name
         return None
 

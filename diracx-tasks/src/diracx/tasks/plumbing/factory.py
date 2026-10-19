@@ -339,6 +339,8 @@ async def _db_no_transaction(db: _T_DB) -> AsyncIterator[_T_DB]:
 @asynccontextmanager
 async def setup_dependency_overrides(
     task_dependants: Iterable[Dependant] = (),
+    database_urls: dict[str, str] | None = None,
+    os_database_conn_kwargs: dict[str, dict[str, Any]] | None = None,
 ) -> AsyncIterator[dict[Callable, Callable]]:
     """Build dependency_overrides for task execution from environment variables.
 
@@ -352,6 +354,10 @@ async def setup_dependency_overrides(
     Args:
         task_dependants: Dependency trees of the tasks, scanned to discover
             the settings classes to instantiate.
+        database_urls: SQL DB URLs by name, by default
+            ``BaseSQLDB.available_urls()``.
+        os_database_conn_kwargs: OpenSearch connection parameters by name, by
+            default ``BaseOSDB.available_urls()``.
 
     Yields:
         The dependency overrides, valid while the database connections and
@@ -365,7 +371,9 @@ async def setup_dependency_overrides(
     overrides: dict[Callable, Callable] = {}
     async with AsyncExitStack() as stack:
         # --- SQL databases ---
-        for db_name, db_url in BaseSQLDB.available_urls().items():
+        if database_urls is None:
+            database_urls = BaseSQLDB.available_urls()
+        for db_name, db_url in database_urls.items():
             sql_db_classes = BaseSQLDB.available_implementations(db_name)
             sql_db = sql_db_classes[0](
                 db_url=db_url,
@@ -382,7 +390,9 @@ async def setup_dependency_overrides(
 
         # --- OS databases ---
         os_global_prefix = factory_settings.os_global_prefix
-        for db_name, conn_kwargs in BaseOSDB.available_urls().items():
+        if os_database_conn_kwargs is None:
+            os_database_conn_kwargs = BaseOSDB.available_urls()
+        for db_name, conn_kwargs in os_database_conn_kwargs.items():
             os_db_classes = BaseOSDB.available_implementations(db_name)
             os_db = os_db_classes[0](
                 connection_kwargs=conn_kwargs, global_prefix=os_global_prefix

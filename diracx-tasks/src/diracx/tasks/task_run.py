@@ -214,6 +214,8 @@ async def start_worker(
             which selects the task streams it listens to.
     """
     from diracx.db.exceptions import MissingDBURLError
+    from diracx.db.os.utils import BaseOSDB
+    from diracx.db.sql.utils import BaseSQLDB
 
     from .plumbing.broker import RedisStreamBroker
     from .plumbing.enums import Size
@@ -230,21 +232,17 @@ async def start_worker(
     broker = RedisStreamBroker(url=redis_url, worker_size=size)
     task_classes = load_task_registry()
     task_bindings, wrapped_registry = create_task_bindings(broker, task_classes)
-    BaseTask.bind_broker(task_bindings)
 
     # The registry holds only the tasks of enabled systems
-    factory_settings = FactorySettings()
-    sql_db_names = {name for name, url in factory_settings.sql_dbs.items() if url}
-    os_db_names = {
-        name for name, params in factory_settings.opensearch_dbs.items() if params
-    }
+    database_urls = BaseSQLDB.available_urls()
+    os_database_conn_kwargs = BaseOSDB.available_urls()
     missing_by_task = {
         task_name: env_vars
         for task_name, wrapped in wrapped_registry.items()
         if hasattr(wrapped, "_dependant")
         and (
             env_vars := find_missing_db_env_vars(
-                wrapped._dependant, sql_db_names, os_db_names
+                wrapped._dependant, database_urls, os_database_conn_kwargs
             )
         )
     }
@@ -257,13 +255,18 @@ async def start_worker(
             ),
             sorted(set().union(*missing_by_task.values())),
         )
+    BaseTask.bind_broker(task_bindings)
 
     # Collect all task dependants for settings discovery
     dependants = [
         f._dependant for f in wrapped_registry.values() if hasattr(f, "_dependant")
     ]
 
-    async with setup_dependency_overrides(task_dependants=dependants) as overrides:
+    async with setup_dependency_overrides(
+        task_dependants=dependants,
+        database_urls=database_urls,
+        os_database_conn_kwargs=os_database_conn_kwargs,
+    ) as overrides:
         broker.dependency_overrides.update(overrides)
 
         task_db = _task_db_from_env()

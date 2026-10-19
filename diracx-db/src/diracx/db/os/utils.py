@@ -140,9 +140,9 @@ class BaseOSDB(metaclass=ABCMeta):
         The list of available URLs is determined by the opensearch_dbs field
         in FactorySettings, which reads from environment variables
         prefixed with ``DIRACX_OS_DB_{DB_NAME}``. Databases without
-        connection parameters are skipped with a warning: the API server and
-        the tasks worker refuse to start if a router or task they enable uses
-        one of them.
+        connection parameters are skipped and logged at info level: the API
+        server and the tasks worker refuse to start if a router or task they
+        enable uses one of them.
 
         Returns:
             Mapping of database names to their connection parameters.
@@ -154,8 +154,8 @@ class BaseOSDB(metaclass=ABCMeta):
             db_name = entry_point.name
             # Get the field value from the OpenSearchDBSettings model
             field_value = factory_settings.opensearch_dbs.get(db_name)
-            if field_value == "" or not field_value:
-                logger.warning(
+            if not field_value:
+                logger.info(
                     "%s found but no URL connection set: please set "
                     "%s env variable to enable it.",
                     db_name,
@@ -180,7 +180,8 @@ class BaseOSDB(metaclass=ABCMeta):
             The entry point name, or None if the class is not registered.
         """
         for entry_point in select_from_extension(group=DiracEntryPoint.OS_DB):
-            if entry_point.load() is cls:
+            # Only load the candidates, the others may need missing extras
+            if entry_point.attr == cls.__name__ and entry_point.load() is cls:
                 return entry_point.name
         return None
 

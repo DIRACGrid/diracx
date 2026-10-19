@@ -151,7 +151,6 @@ def create_app_inner(
         all_access_policies_used
     )
 
-    fail_startup = True
     # Add the SQL DBs to the application
     available_sql_db_classes: set[type[BaseSQLDB]] = set()
     sql_db_instances: dict[type[BaseSQLDB], BaseSQLDB] = {}
@@ -188,17 +187,9 @@ def create_app_inner(
                 app.dependency_overrides[sql_db_class.no_transaction] = partial(
                     db_no_transaction, sql_db
                 )
-
-            # At least one DB works, so we do not fail the startup
-            fail_startup = False
         except Exception:
+            # Fatal only if an enabled router uses it, which is checked below
             logger.exception("Failed to initialize DB %s", db_name)
-
-    if database_urls and fail_startup:
-        raise Exception(
-            "No SQL database could be initialized, aborting: see the DB "
-            "initialisation errors logged above"
-        )
 
     # Instantiate the cacheable sources and override their create methods,
     # mirroring the SQL DB wiring above. A single instance is used for each
@@ -428,6 +419,13 @@ def _missing_db_env_vars(
     ) | BaseOSDB.missing_env_vars(os_dbs, os_database_conn_kwargs)
 
 
+def _disable_hint(service: str, factory_settings: FactorySettings) -> str:
+    """Tell how to disable a service, if it belongs to a system."""
+    if (system := service_system(service)) not in factory_settings.enabled_systems:
+        return "cannot be disabled"
+    return f"{system_env_name(system)}=false"
+
+
 def create_app() -> DiracFastAPI:
     """Load enabled services and settings, then create the application.
 
@@ -489,16 +487,11 @@ def create_app() -> DiracFastAPI:
 
     if missing_by_system:
 
-        def describe(service: str, env_vars: set[str]) -> str:
-            line = f"{service}: {', '.join(sorted(env_vars))}"
-            if (system := service_system(service)) in factory_settings.enabled_systems:
-                line += f" (or {system_env_name(system)}=false)"
-            return line
-
         raise MissingDBURLError(
             "Enabled services use DBs without a URL, please set:\n "
             + "\n ".join(
-                describe(service, env_vars)
+                f"{service} ({_disable_hint(service, factory_settings)}): "
+                f"{', '.join(sorted(env_vars))}"
                 for service, env_vars in sorted(missing_by_system.items())
             ),
             sorted(set().union(*missing_by_system.values())),
