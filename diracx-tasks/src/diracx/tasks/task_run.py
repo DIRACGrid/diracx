@@ -213,11 +213,14 @@ async def start_worker(
         worker_size: Size of the worker (``small``, ``medium`` or ``large``),
             which selects the task streams it listens to.
     """
+    from diracx.db.exceptions import MissingDBURLError
+
     from .plumbing.broker import RedisStreamBroker
     from .plumbing.enums import Size
     from .plumbing.factory import (
         BaseTask,
         create_task_bindings,
+        find_missing_db_env_vars,
         load_task_registry,
         setup_dependency_overrides,
     )
@@ -228,6 +231,32 @@ async def start_worker(
     task_classes = load_task_registry()
     task_bindings, wrapped_registry = create_task_bindings(broker, task_classes)
     BaseTask.bind_broker(task_bindings)
+
+    # The registry holds only the tasks of enabled systems
+    factory_settings = FactorySettings()
+    sql_db_names = {name for name, url in factory_settings.sql_dbs.items() if url}
+    os_db_names = {
+        name for name, params in factory_settings.opensearch_dbs.items() if params
+    }
+    missing_by_task = {
+        task_name: env_vars
+        for task_name, wrapped in wrapped_registry.items()
+        if hasattr(wrapped, "_dependant")
+        and (
+            env_vars := find_missing_db_env_vars(
+                wrapped._dependant, sql_db_names, os_db_names
+            )
+        )
+    }
+    if missing_by_task:
+        raise MissingDBURLError(
+            "Installed tasks use DBs without a URL, please set:\n "
+            + "\n ".join(
+                f"{task_name}: {', '.join(sorted(env_vars))}"
+                for task_name, env_vars in sorted(missing_by_task.items())
+            ),
+            sorted(set().union(*missing_by_task.values())),
+        )
 
     # Collect all task dependants for settings discovery
     dependants = [

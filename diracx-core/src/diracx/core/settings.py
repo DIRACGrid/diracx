@@ -563,10 +563,44 @@ class FactorySettings(ServiceSettingsBase):
     """
 
     opensearch_dbs: dict[str, str] = Field(default_factory=dict)
-    """The following environment variables configure the OpenSearch database connections."""
+    """The following environment variables configure the OpenSearch database connections.
+
+    A database needs them only if an enabled router or an installed task uses it:
+    the API server and the tasks worker refuse to start otherwise, and list the
+    variables to set.
+    """
 
     sql_dbs: dict[str, str] = Field(default_factory=dict)
-    """The following environment variables configure the SQL database connections."""
+    """The following environment variables configure the SQL database connections.
+
+    A database needs a URL only if an enabled router or an installed task uses it:
+    the API server and the tasks worker refuse to start otherwise, and list the
+    variables to set.
+    """
+
+    @staticmethod
+    def sql_db_env_var(db_name: str) -> str:
+        """Return the environment variable holding the URL of an SQL DB.
+
+        Args:
+            db_name: Name of the SQL database entry point.
+
+        Returns:
+            The ``DIRACX_DB_URL_*`` variable name.
+        """
+        return f"DIRACX_DB_URL_{db_name.upper()}"
+
+    @staticmethod
+    def os_db_env_var(db_name: str) -> str:
+        """Return the environment variable holding the parameters of an OpenSearch DB.
+
+        Args:
+            db_name: Name of the OpenSearch database entry point.
+
+        Returns:
+            The ``DIRACX_OS_DB_*`` variable name.
+        """
+        return f"DIRACX_OS_DB_{db_name.upper()}"
 
     sql_db_pool_size: int = Field(
         default=DEFAULT_SQL_DB_POOL_SIZE,
@@ -656,7 +690,7 @@ class FactorySettings(ServiceSettingsBase):
         }
 
         for db_name in opensearch_dbs:
-            env_name = f"DIRACX_OS_DB_{db_name.upper()}"
+            env_name = cls.os_db_env_var(db_name)
             if env_value := os.environ.get(env_name):
                 opensearch_dbs[db_name] = env_value
 
@@ -681,7 +715,7 @@ class FactorySettings(ServiceSettingsBase):
         }
 
         for db_name in sql_dbs:
-            env_name = f"DIRACX_DB_URL_{db_name.upper()}"
+            env_name = cls.sql_db_env_var(db_name)
             if env_value := os.environ.get(env_name):
                 sql_dbs[db_name] = env_value
 
