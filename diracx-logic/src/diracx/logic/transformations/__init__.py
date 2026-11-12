@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 __all__ = [
-    "CompiledWorkgraph",
+    "FEEDER_KIND",
+    "PACKER_KIND",
+    "Feeder",
     "FixedSizePackerArgs",
-    "compile_workgraph",
+    "Packer",
+    "PluginArgs",
+    "PluginKind",
     "fixed_size_packer",
+    "load_plugin",
     "set_parcel_status",
-    "start_workgraph",
-    "submit_workgraph",
+    "validate_plugin_args",
 ]
 
 from .packers import FixedSizePackerArgs, fixed_size_packer
 from .parcels import set_parcel_status
-from .workgraphs import (
-    CompiledWorkgraph,
-    compile_workgraph,
-    start_workgraph,
-    submit_workgraph,
+from .plugins import (
+    FEEDER_KIND,
+    PACKER_KIND,
+    Feeder,
+    Packer,
+    PluginArgs,
+    PluginKind,
+    load_plugin,
+    validate_plugin_args,
 )
