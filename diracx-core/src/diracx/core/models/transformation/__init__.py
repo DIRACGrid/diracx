@@ -14,15 +14,17 @@ __all__ = [
     "CounterEntity",
     "DataParcel",
     "DelayInput",
-    "FeederHint",
+    "Feeder",
     "FeederInput",
     "FeederProposal",
     "InputStatus",
     "NoMoreFeederInputs",
+    "Packer",
     "PackerInput",
     "PackerProposal",
     "PackerSpec",
     "ParcelStatus",
+    "PluginArgs",
     "SetFeederState",
     "StorageDelta",
     "TransformationHint",
@@ -62,10 +64,4 @@ from .packer import (
     PackerProposal,
     StorageDelta,
 )
-from .workgraph import (
-    FeederHint,
-    PackerSpec,
-    TransformationHint,
-    WorkgraphHint,
-    WorkgraphSubmissionResult,
-)
+from .plugins import Feeder, Packer, PluginArgs
