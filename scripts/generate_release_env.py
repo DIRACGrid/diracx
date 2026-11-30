@@ -347,8 +347,8 @@ def database_names(source_root: Path) -> set[str]:
         (source_root / "diracx-db/pyproject.toml").read_text(encoding="utf-8")
     )
     entry_points = pyproject["project"]["entry-points"]
-    return {f"DIRACX_DB_URL_{db.upper()}" for db in entry_points["diracx.dbs.sql"]} | {
-        f"DIRACX_OS_DB_{db.upper()}" for db in entry_points["diracx.dbs.os"]
+    return {f"DIRACX_DB_URL_{db.upper()}" for db in entry_points["diracx.db.sql"]} | {
+        f"DIRACX_OS_DB_{db.upper()}" for db in entry_points["diracx.db.os"]
     }
 
 
