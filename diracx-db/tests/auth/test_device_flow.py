@@ -11,7 +11,7 @@ from diracx.db.sql.auth.db import AuthDB
 from diracx.db.sql.auth.schema import USER_CODE_LENGTH, FlowStatus
 from diracx.db.sql.utils.functions import substract_date
 
-MAX_VALIDITY = 2
+MAX_VALIDITY = 60
 EXPIRED = 0
 
 
