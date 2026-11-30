@@ -7,13 +7,14 @@ entry and everything it runs as submitted, keyed by the entry's identity.
 Loading what a parcel runs is then a single read of that row, and the row is
 a document a stock CWL runner executes.
 
-Validation is the expensive step (cwl-utils), so it runs only for processes not
-already stored: a process in the store was validated when it was stored.
-See ``docs/dev/explanations/cwl-process-store.md``.
+The submitted document is validated (cwl-utils) before anything else reads
+it, so the checks after it only ever see CWL. See
+``docs/dev/explanations/cwl-process-store.md``.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, NamedTuple
 
 from diracx.core.cwl import (
@@ -59,23 +60,25 @@ async def store_process(
         The identity of the entry.
 
     Raises:
+        diracx.logic.transformations.validation.InvalidProcessError: If cwl-utils
+            rejects the document.
         diracx.core.cwl.NotSelfContainedError: If the document needs
             anything from outside itself.
         diracx.core.cwl.PolicyViolationError: If it uses something DiracX does
             not support.
-        diracx.logic.transformations.validation.InvalidProcessError: If cwl-utils
-            rejects what the entry runs.
         KeyError: If the document has no such entry.
         ValueError: If it is not a CWL v1.2 document.
     """
+    # First, so that what follows only ever reads CWL. A row is part of the
+    # document, so it needs no validating of its own. In a thread, as it
+    # takes most of a second for a document at the policy's size limit.
+    await asyncio.to_thread(validate_packed, document)
     check_self_contained(document)
     check_policy(document)
     process_id = entry_identity(document, entry_id)
     if await db.get_processes([process_id]):
         return process_id
-    row = subgraph(document, entry_id)
-    validate_packed(row)
-    await db.insert_processes({process_id: row})
+    await db.insert_processes({process_id: subgraph(document, entry_id)})
     return process_id
 
 

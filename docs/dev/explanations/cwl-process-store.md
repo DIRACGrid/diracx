@@ -36,21 +36,25 @@ and a recursive query at dispatch.
 `diracx.logic.transformations.processes.store_process(db, document, entry_id)`
 takes the packed document the client submitted and one of its entries:
 
-1. **Self-contained** (`check_self_contained`): nothing in the document may
+1. **Validate** (`validate_packed`): cwl-utils loads every entry of the
+    document against the CWL v1.2 schema, from the document already parsed
+    and with a fetcher that reads nothing, so a reference to any other file
+    or URL is refused. This comes first, so that the checks after it only
+    ever read CWL. How step inputs are wired is not checked yet: cwl-utils'
+    static checker will do that once a release includes
+    common-workflow-language/cwl-utils#480.
+2. **Self-contained** (`check_self_contained`): nothing in the document may
     need fetching, whether by the services or by a runner.
-2. **Policy** (`check_policy`): only requirements and hints every backend can
+3. **Policy** (`check_policy`): only requirements and hints every backend can
     honour, no image built or fetched on the worker node, no abstract
     `Operation`, at most 256 kB per entry and 1 MiB for the document
     ([CWL submission policy](cwl-submission-policy.md)).
-3. **Hash first** (`entry_identity`): a process already in the store was
-    validated when it was stored, so resubmitting it costs one lookup.
-4. **Validate** (`validate_packed`): cwl-utils loads every entry of the row
-    against the CWL v1.2 schema, with a fetcher that refuses to read anything
-    but the row itself. How step inputs are wired is not checked yet:
-    cwl-utils' static checker will do that once a release includes
-    common-workflow-language/cwl-utils#480.
-5. **Store** (`insert_processes`): an insert that skips existing keys, so
-    concurrent submissions of the same process are safe.
+4. **Identity** (`entry_identity`): if the process is already stored,
+    nothing more is done.
+5. **Store** (`insert_processes`): `subgraph(document, entry_id)`, in an
+    insert that skips existing keys, so concurrent submissions of the same
+    process are safe. A row is part of a document already validated, so it
+    is not validated again.
 
 ## Loading a process
 
