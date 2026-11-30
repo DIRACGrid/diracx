@@ -8,7 +8,9 @@ from datetime import datetime
 from functools import partial
 from typing import Any, NamedTuple, TypeAlias
 
-from sqlalchemy import Update, bindparam, func, insert, select, update
+from sqlalchemy import Insert, Update, bindparam, func, insert, select, update
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 from uuid_utils import UUID, uuid7
 
@@ -545,19 +547,35 @@ class TransformationDB(BaseSQLDB):
         """Store process documents unless one with their hash already exists.
 
         Storing a document that is already present is a no-op, so concurrent
-        submissions of the same process are safe.
+        submissions of the same process are safe. Only a duplicate key is
+        skipped: unlike ``INSERT IGNORE``, which turns any error into a
+        warning, a row the database refuses (MariaDB checks that ``Process``
+        is valid JSON, which fails from 32 levels deep) raises.
 
         Args:
             processes: Documents keyed by content hash.
+
+        Raises:
+            sqlalchemy.exc.DBAPIError: If the database refuses a document.
         """
         if not processes:
             return
-        await self.conn.execute(
-            insert(Processes)
-            .prefix_with("IGNORE", dialect="mysql")
-            .prefix_with("OR IGNORE", dialect="sqlite")
-            .values([{"process_id": k, "process": v} for k, v in processes.items()])
-        )
+        rows = [{"process_id": k, "process": v} for k, v in processes.items()]
+        stmt: Insert
+        match self.conn.dialect.name:
+            case "mysql":
+                stmt = mysql_insert(Processes).values(rows)
+                stmt = stmt.on_duplicate_key_update(
+                    {Processes.process_id: Processes.process_id}
+                )
+            case "sqlite":
+                stmt = sqlite_insert(Processes).values(rows)
+                stmt = stmt.on_conflict_do_nothing(
+                    index_elements=[Processes.process_id]
+                )
+            case dialect:
+                raise NotImplementedError(f"insert_processes on {dialect!r}")
+        await self.conn.execute(stmt)
 
     async def get_processes(
         self, process_ids: Iterable[bytes]
