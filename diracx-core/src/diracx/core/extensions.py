@@ -39,7 +39,7 @@ class DiracEntryPoint(StrEnum):
     ACCESS_POLICY = "diracx.routers.access-policies"
     RESOURCE_STATUS_SOURCES = "diracx.resource-status.sources"
     CLI = "diracx.cli"
-    HIDDEN_CLI = "diracx.cli.internal"
+    INTERNAL_CLI = "diracx.cli.internal"
     OS_DB = "diracx.db.os"
     SQL_DB = "diracx.db.sql"
     MIN_CLIENT_VERSION = "diracx.routers.min-client-version"
