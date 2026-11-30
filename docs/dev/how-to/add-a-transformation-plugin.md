@@ -220,7 +220,7 @@ An injected database is for reading what the plugin needs, such as an experiment
 
 !!! note
 
-    Resolving injected parameters in the tasks that run feeders and packers is still being implemented. Until then, a plugin with an `INJECTED` parameter loads, but receives the marker itself.
+    Resolving injected parameters in the tasks that run feeders and packers is still being implemented. Until then, `load_plugin()` refuses a plugin with an `INJECTED` parameter, rather than letting it run with the marker in place of the dependency.
 
 #### Rules for injected parameters
 
@@ -280,6 +280,8 @@ The core cannot rely on mypy, since plugins arrive through entry points. When it
 - does not accept its arguments parameter and every core parameter as keywords;
 - requires a parameter outside the contract, rather than giving it a default;
 - marks a core parameter or its arguments parameter as `INJECTED`;
+- declares an `INJECTED` dependency, until these are supported (see the note above);
+- has an annotation that cannot be evaluated at run time, for example a name imported only under `if TYPE_CHECKING:`;
 - does not annotate its arguments parameter with a `PluginArgs` subclass.
 
 ### Test the plugin
