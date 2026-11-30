@@ -20,7 +20,6 @@ from diracx.logic.transformations import (
     FixedSizePackerArgs,
     PluginKind,
     fixed_size_packer,
-    injected_parameters,
     load_plugin,
     validate_plugin_args,
 )
@@ -45,12 +44,6 @@ async def feeder_with_injected(
     feeder_state,
     scouting: bool,
     catalogue: CatalogueSettings = INJECTED,
-):
-    yield NoMoreFeederInputs()
-
-
-async def feeder_with_untyped_injected(
-    *, feeder_args: CountArgs, feeder_state, scouting: bool, catalogue=INJECTED
 ):
     yield NoMoreFeederInputs()
 
@@ -214,20 +207,9 @@ def test_load_accepts_extra_optional_param(register):
 
 
 def test_load_accepts_injected_param(register):
+    """Loading only checks the signature; the task running the plugin injects."""
     register(feeder_with_injected)
-    plugin, _ = load_plugin(FEEDER_KIND, "Catalogue")
-    assert injected_parameters(plugin) == {"catalogue": CatalogueSettings}
-
-
-def test_load_rejects_injected_param_without_class(register):
-    register(feeder_with_untyped_injected)
-    with pytest.raises(ConfigurationError, match="catalogue"):
-        load_plugin(FEEDER_KIND, "Untyped")
-
-
-def test_core_params_are_not_injected():
-    assert injected_parameters(good_packer) == {}
-    assert injected_parameters(fixed_size_packer) == {}
+    assert load_plugin(FEEDER_KIND, "Catalogue") == (feeder_with_injected, CountArgs)
 
 
 def test_load_shipped_fixed_size_packer():

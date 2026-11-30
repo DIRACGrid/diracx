@@ -4,7 +4,9 @@ The ``Feeder`` and ``Packer`` contracts live in
 ``diracx.core.models.transformation`` so extensions can type-check their
 plugins against them. This module loads a plugin by name, checks at runtime
 what mypy cannot see through an entry point, and validates the arguments the
-plugin is called with.
+plugin is called with. It only looks at signatures: supplying the ``INJECTED``
+parameters is left to the task that runs the plugin, with the dependency
+injection DiracX tasks already use.
 """
 
 from __future__ import annotations
@@ -80,11 +82,6 @@ PACKER_KIND: PluginKind[Packer[Any]] = PluginKind(
     name="packer", group=DiracEntryPoint.PACKERS, protocol=Packer
 )
 
-_KEYWORD_KINDS = (
-    inspect.Parameter.KEYWORD_ONLY,
-    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-)
-
 
 def _check_contract(
     kind: PluginKind[Any], name: str, plugin: Callable[..., Any]
@@ -119,35 +116,6 @@ def _check_contract(
         )
 
 
-def injected_parameters(plugin: Callable[..., Any]) -> dict[str, type]:
-    """Return the parameters of ``plugin`` that default to ``INJECTED``.
-
-    Args:
-        plugin: A loaded feeder or packer.
-
-    Returns:
-        Each injected parameter's name and the annotated type the core must
-        supply an instance of.
-
-    Raises:
-        ConfigurationError: If an injected parameter is not keyword-capable or
-            is not annotated with a class.
-    """
-    hints = get_type_hints(plugin)
-    injected: dict[str, type] = {}
-    for param in inspect.signature(plugin).parameters.values():
-        if param.default is not INJECTED:
-            continue
-        annotation = hints.get(param.name)
-        if param.kind not in _KEYWORD_KINDS or not isinstance(annotation, type):
-            raise ConfigurationError(
-                f"Injected parameter {param.name!r} of {plugin.__qualname__} must "
-                "be a keyword parameter annotated with the class to inject"
-            )
-        injected[param.name] = annotation
-    return injected
-
-
 def load_plugin(
     kind: PluginKind[PluginT], name: str
 ) -> tuple[PluginT, type[PluginArgs]]:
@@ -169,9 +137,8 @@ def load_plugin(
         ConfigurationError: If nothing is registered under ``name``, the plugin
             is not an async generator function, it does not accept the
             contract's keyword parameters, it requires a parameter the contract
-            never passes, an ``INJECTED`` parameter has no class annotation, or
-            its arguments parameter is not annotated with a ``PluginArgs``
-            subclass.
+            never passes, it marks a contract parameter as ``INJECTED``, or its
+            arguments parameter is not annotated with a ``PluginArgs`` subclass.
     """
     entry_points = select_from_extension(group=kind.group, name=name)
     if not entry_points:
@@ -184,7 +151,6 @@ def load_plugin(
             f"{kind.name.capitalize()} {name!r} must be an async generator function"
         )
     _check_contract(kind, name, plugin)
-    injected_parameters(plugin)
     args_model = get_type_hints(plugin).get(kind.args_param)
     if not (isinstance(args_model, type) and issubclass(args_model, PluginArgs)):
         raise ConfigurationError(
