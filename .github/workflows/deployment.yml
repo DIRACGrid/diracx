@@ -8,12 +8,6 @@ on:
   # creates the tag (CI is not allowed to) and starts the publish.
   release:
     types: [published]
-  # Re-publish an existing tag after a failed publish. Run from main (pypi env).
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to publish (e.g. v0.1.0)
-        required: true
   pull_request:
     paths-ignore:
       - '**.md'
@@ -90,11 +84,11 @@ jobs:
 
   build:
     name: Build distribution 📦
-    # Pushes, releases and manual runs only in DIRACGrid/diracx: a release or
-    # dispatch in a fork must not start publish and docker (they need build).
+    # Pushes and releases only in DIRACGrid/diracx: a release in a fork must
+    # not start publish and docker (they need build).
     if: >-
       github.repository == 'DIRACGrid/diracx'
-      || (github.event_name != 'push' && github.event_name != 'release' && github.event_name != 'workflow_dispatch')
+      || (github.event_name != 'push' && github.event_name != 'release')
     runs-on: "ubuntu-latest"
     outputs:
       new-version: ${{ steps.check-tag.outputs.new-version }}
@@ -109,7 +103,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # setuptools_scm needs the release tag to compute the version.
-          ref: ${{ github.event.release.tag_name || inputs.tag || '' }}
+          ref: ${{ github.event.release.tag_name || '' }}
           token: ${{ github.token }}
           persist-credentials: false
       - run: |
@@ -134,12 +128,12 @@ jobs:
       - name: Extract version from tag
         id: check-tag
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
-          RELEASE_CREATED: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_CREATED: ${{ github.event_name == 'release' }}
         run: |
           set -xeuo pipefail
           if [[ "$RELEASE_CREATED" == 'true' ]]; then
-            # A manual dispatch accepts any ref; only publish a real release tag.
+            # Only publish a real release tag on the checked-out commit.
             if [[ ! "$RELEASE_TAG" =~ ^v[0-9] ]] || ! git tag --points-at HEAD | grep -Fx "$RELEASE_TAG" >/dev/null; then
               echo "::error::$RELEASE_TAG is not a release tag on the checked-out commit"
               exit 1
@@ -200,7 +194,8 @@ jobs:
         with:
           # Generate and upload PEP 740 attestations (build provenance) for the wheels.
           attestations: true
-          # A re-publish after a partial upload must not fail on files already there.
+          # Re-running the failed job after a partial upload sends the same
+          # files again (same diracx-dist artifact): skip those already there.
           skip-existing: true
 
   docker:
@@ -250,7 +245,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A re-publish (workflow_dispatch or re-run) only fills in what is missing:
+      # A re-run of failed jobs only fills in what is missing:
       # an image already pushed for this tag is kept, not replaced by a new
       # build with another digest. Only a registry 404 counts as missing: any
       # other answer fails the step rather than risk replacing the image. An
