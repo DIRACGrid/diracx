@@ -204,19 +204,27 @@ async def catalogue_feeder(
 
 - The `Feeder` and `Packer` Protocols list only the arguments parameter and the core parameters, and a function matches a Protocol only if it can be called with exactly those arguments. Every extra parameter therefore needs a default. Without one, mypy reports that the plugin does not match its contract, and `load_plugin()` refuses to load it.
 - An ordinary default such as `None` would also satisfy that rule, but the annotation would become `CatalogueSettings | None` and the plugin would have to handle a dependency that is missing. `INJECTED` is typed `Any`, so mypy accepts it as the default of a parameter of any type, and the annotation stays exactly the class the plugin needs.
-- The marker tells the core which parameters to fill. `injected_parameters()` in `diracx.logic.transformations` returns each parameter whose default is `INJECTED`, with its annotated class, and the core passes an instance of each class by name.
+- The marker tells the core which parameters to fill. The task that runs the plugin hands each parameter whose default is `INJECTED` to the dependency injection DiracX tasks already use, and passes what it resolves by name.
 
 #### What can be injected
 
-Injected parameters are resolved like the dependencies of a task ([Add a task](add-a-task.md)): settings classes deriving from `ServiceSettingsBase`, which read their values from environment variables, and database classes. An injected database is for reading what the plugin needs, such as an experiment's bookkeeping. Plugins still never write to the Transformation System's tables: they yield proposals and the core writes.
+Injected parameters follow the same rules as the dependencies of a task ([Add a task](add-a-task.md)), and are resolved by the same code:
+
+- a settings class deriving from `ServiceSettingsBase`, which reads its values from environment variables;
+- a SQL database class, opened in a transaction that ends when the plugin finishes;
+- an OpenSearch database class.
+
+Anything else cannot be injected. Loading the plugin does not check this, since `load_plugin()` only looks at the signature: the task that runs the plugin refuses an `INJECTED` parameter it cannot resolve.
+
+An injected database is for reading what the plugin needs, such as an experiment's bookkeeping. Plugins still never write to the Transformation System's tables: they yield proposals and the core writes.
 
 !!! note
 
-    Passing injected parameters from the tasks that run feeders and packers is still being implemented. Until then, a plugin with an `INJECTED` parameter loads, but receives the marker itself.
+    Resolving injected parameters in the tasks that run feeders and packers is still being implemented. Until then, a plugin with an `INJECTED` parameter loads, but receives the marker itself.
 
 #### Rules for injected parameters
 
-- Make it keyword-only (after the `*`) and annotate it with the class itself. `load_plugin()` rejects an `INJECTED` parameter whose annotation is not a class, which includes `CatalogueSettings | None`.
+- Make it keyword-only (after the `*`) and annotate it with one of the injectable types above, not `CatalogueSettings | None`.
 - Use `INJECTED` only for what the installation provides. A value that differs between transformations belongs in the arguments model, and an optional extra parameter the core knows nothing about takes an ordinary default.
 - In tests, pass the dependency yourself. The marker is only a default, so a value you pass replaces it:
 
@@ -271,7 +279,7 @@ The core cannot rely on mypy, since plugins arrive through entry points. When it
 - is not an async generator function;
 - does not accept its arguments parameter and every core parameter as keywords;
 - requires a parameter outside the contract, rather than giving it a default;
-- has an `INJECTED` parameter that is not annotated with a class;
+- marks a core parameter or its arguments parameter as `INJECTED`;
 - does not annotate its arguments parameter with a `PluginArgs` subclass.
 
 ### Test the plugin
