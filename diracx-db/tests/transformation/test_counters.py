@@ -1,24 +1,23 @@
 """Tests for the journalled counter operations (DX-ADR-009).
 
-Tests are parametrised over database backends:
+Tests are parametrised over database backends via the ``sql_db_url``,
+``mysql_db_url`` and ``mariadb_db_url`` fixtures from
+``diracx.testing.sqldb``:
 
 * **SQLite** — always runs (no external dependency).
-* **MySQL 8.0** — runs when testcontainers + Docker are available, exercising
-  the MySQL-specific branches (isolation levels, ``FOR UPDATE SKIP LOCKED``,
+* **MySQL** — runs when ``--demo-dir`` is given (the demo's MySQL server),
+  exercising isolation levels, ``FOR UPDATE SKIP LOCKED``,
   ``ON DUPLICATE KEY UPDATE``, ``BIGINT`` cast, ``TEMPORARY`` tables,
-  ``CounterLocks`` row locks).
-* **MariaDB 11.4** — same as MySQL but covers MariaDB-specific behaviour
+  and ``CounterLocks`` row locks.
+* **MariaDB** — same as MySQL but covers MariaDB-specific behaviour
   (consecutive ``AUTO_INCREMENT`` lock mode, ``VALUES()`` in ``ODKU``).
 
-When Docker is unavailable on a developer laptop the MySQL and MariaDB
-tests are *skipped* (visible in ``pytest -v`` output).  In CI, set
-``DIRACX_REQUIRE_MYSQL_TESTS=1`` to turn those skips into hard failures.
+Without ``--demo-dir`` the MySQL and MariaDB tests are skipped.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import datetime, timezone
 
 import pytest
@@ -48,61 +47,7 @@ from diracx.db.sql.utils.counters import (
     journalled_counter,
     journalled_counters,
 )
-
-try:
-    from testcontainers.community.mysql import MySqlContainer
-
-    HAS_TESTCONTAINERS = True
-except ImportError:
-    MySqlContainer = None
-    HAS_TESTCONTAINERS = False
-
-REQUIRE_MYSQL = os.environ.get("DIRACX_REQUIRE_MYSQL_TESTS", "") == "1"
-
-
-def _make_async_url(raw_url: str) -> str:
-    """Rewrite a testcontainers DBAPI URL to use aiomysql."""
-    url = raw_url.replace("mysql://", "mysql+aiomysql://", 1)
-    url = url.replace("mysql+pymysql://", "mysql+aiomysql://", 1)
-    return url
-
-
-def _skip_or_fail(reason: str) -> None:
-    """Skip, or fail if CI requires MySQL tests."""
-    if REQUIRE_MYSQL:
-        pytest.fail(f"DIRACX_REQUIRE_MYSQL_TESTS=1 but: {reason}")
-    pytest.skip(reason)
-
-
-@pytest.fixture(scope="session")
-def mysql_url():
-    """Start a MySQL 8.0.40 container for the test session."""
-    if not HAS_TESTCONTAINERS:
-        _skip_or_fail("testcontainers not installed")
-
-    try:
-        with MySqlContainer("mysql:8.0.40") as mysql:
-            yield _make_async_url(mysql.get_connection_url())
-    except Exception as e:
-        _skip_or_fail(f"Docker unavailable: {e}")
-
-
-@pytest.fixture(scope="session")
-def mariadb_url():
-    """Start a MariaDB 11.4.4 container for the test session."""
-    if not HAS_TESTCONTAINERS:
-        _skip_or_fail("testcontainers not installed")
-
-    try:
-        with MySqlContainer(
-            "mariadb:11.4.4",
-            wait_strategy_check_string=(
-                ".*: ready for connections.*: ready for connections.*"
-            ),
-        ) as maria:
-            yield _make_async_url(maria.get_connection_url())
-    except Exception as e:
-        _skip_or_fail(f"Docker unavailable: {e}")
+from diracx.testing.sqldb import SERVER_SQL_BACKENDS, SQL_BACKENDS, SQLITE_MEMORY_URL
 
 
 @pytest.fixture
@@ -126,31 +71,32 @@ def simple_metadata():
     return meta
 
 
-@pytest.fixture(params=["sqlite", "mysql", "mariadb"])
-async def engine(request, simple_metadata, mysql_url, mariadb_url):
-    backend = request.param
-
-    if backend == "sqlite":
-        eng = create_async_engine("sqlite+aiosqlite:///:memory:")
-    elif backend == "mysql":
-        eng = create_async_engine(mysql_url)
-    elif backend == "mariadb":
-        eng = create_async_engine(mariadb_url)
-    else:
-        raise ValueError(f"Unknown backend: {backend}")
-
+async def _create_counter_engine(url, metadata):
+    """Create an engine, the schema and seed the counter lock rows."""
+    eng = create_async_engine(url)
     async with eng.begin() as conn:
-        await conn.run_sync(simple_metadata.create_all)
-        locks = counter_locks_table(simple_metadata)
-        for counter in journalled_counters(simple_metadata):
+        await conn.run_sync(metadata.create_all)
+        locks = counter_locks_table(metadata)
+        for ctr in journalled_counters(metadata):
             await conn.execute(
                 sa_insert(locks).prefix_with("OR IGNORE", dialect="sqlite"),
-                counter.lock_rows(),
+                ctr.lock_rows(),
             )
+    return eng
 
+
+@pytest.fixture(params=SQL_BACKENDS)
+async def engine(request, simple_metadata):
+    """Engine with the simple counter schema, parametrised over all backends."""
+    if request.param == "sqlite":
+        url = SQLITE_MEMORY_URL
+    else:
+        url = request.getfixturevalue(f"{request.param}_db_url")
+
+    eng = await _create_counter_engine(url, simple_metadata)
     yield eng
 
-    if backend != "sqlite":
+    if request.param != "sqlite":
         async with eng.begin() as conn:
             await conn.run_sync(simple_metadata.drop_all)
     await eng.dispose()
@@ -159,43 +105,20 @@ async def engine(request, simple_metadata, mysql_url, mariadb_url):
 @pytest.fixture
 async def sqlite_engine(simple_metadata):
     """SQLite-only engine for backend-independent tests."""
-    eng = create_async_engine("sqlite+aiosqlite:///:memory:")
-
-    async with eng.begin() as conn:
-        await conn.run_sync(simple_metadata.create_all)
-        locks = counter_locks_table(simple_metadata)
-        for counter in journalled_counters(simple_metadata):
-            await conn.execute(
-                sa_insert(locks).prefix_with("OR IGNORE", dialect="sqlite"),
-                counter.lock_rows(),
-            )
-
+    eng = await _create_counter_engine(SQLITE_MEMORY_URL, simple_metadata)
     yield eng
     await eng.dispose()
 
 
-@pytest.fixture(params=["mysql", "mariadb"])
-async def concurrent_engine(request, simple_metadata, mysql_url, mariadb_url):
+@pytest.fixture(params=SERVER_SQL_BACKENDS)
+async def concurrent_engine(request, simple_metadata):
     """MySQL/MariaDB-only engine for concurrency tests.
 
     Concurrency tests require real row locks (FOR UPDATE, SKIP LOCKED)
     which are no-ops on SQLite's single-writer model.
     """
-    backend = request.param
-    if backend == "mysql":
-        eng = create_async_engine(mysql_url)
-    else:
-        eng = create_async_engine(mariadb_url)
-
-    async with eng.begin() as conn:
-        await conn.run_sync(simple_metadata.create_all)
-        locks = counter_locks_table(simple_metadata)
-        for ctr in journalled_counters(simple_metadata):
-            await conn.execute(
-                sa_insert(locks).prefix_with("OR IGNORE", dialect="sqlite"),
-                ctr.lock_rows(),
-            )
-
+    url = request.getfixturevalue(f"{request.param}_db_url")
+    eng = await _create_counter_engine(url, simple_metadata)
     yield eng
 
     async with eng.begin() as conn:
@@ -824,33 +747,19 @@ async def test_fold_upsert_keeps_newer_updated_at(sqlite_engine, counter):
 # -----------------------------------------------------------------------
 
 
-@pytest.fixture(params=["sqlite", "mysql", "mariadb"])
-async def real_engine(request, mysql_url, mariadb_url):
+@pytest.fixture(params=SQL_BACKENDS)
+async def real_engine(request):
     """Engine with the full transformation schema, parametrised over backends."""
     meta = Base.metadata
-    backend = request.param
-
-    if backend == "sqlite":
-        eng = create_async_engine("sqlite+aiosqlite:///:memory:")
-    elif backend == "mysql":
-        eng = create_async_engine(mysql_url)
-    elif backend == "mariadb":
-        eng = create_async_engine(mariadb_url)
+    if request.param == "sqlite":
+        url = SQLITE_MEMORY_URL
     else:
-        raise ValueError(f"Unknown backend: {backend}")
+        url = request.getfixturevalue(f"{request.param}_db_url")
 
-    async with eng.begin() as conn:
-        await conn.run_sync(meta.create_all)
-        locks = counter_locks_table(meta)
-        for ctr in journalled_counters(meta):
-            await conn.execute(
-                sa_insert(locks).prefix_with("OR IGNORE", dialect="sqlite"),
-                ctr.lock_rows(),
-            )
-
+    eng = await _create_counter_engine(url, meta)
     yield eng
 
-    if backend != "sqlite":
+    if request.param != "sqlite":
         async with eng.begin() as conn:
             await conn.run_sync(meta.drop_all)
     await eng.dispose()
