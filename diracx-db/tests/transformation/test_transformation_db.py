@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import delete, func, insert, select, update
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from uuid_utils import UUID, uuid7
 
 from diracx.core.cwl import entry_identity, subgraph
@@ -473,6 +473,36 @@ async def test_stored_processes_re_hash_to_their_identity(
     for process_id, document in stored.items():
         root = document["$graph"][0]["id"]
         assert entry_identity(document, root) == process_id
+
+
+def _nested(depth: int) -> dict:
+    """An object whose depth, as MySQL's ``JSON_DEPTH`` counts it, is ``depth``."""
+    document: dict = {}
+    for _ in range(depth - 1):
+        document = {"a": document}
+    return document
+
+
+async def test_how_deep_a_stored_process_may_be_nested(
+    transformation_db: TransformationDB, request
+):
+    # Nothing checking a submitted process bounds how deep it nests yet, and
+    # the backends differ: MariaDB's json_valid fails from 32 levels deep, and
+    # INSERT IGNORE then skips the row without an error; MySQL's JSON type
+    # refuses more than 100. Real processes nest about 10 deep.
+    backend = request.node.callspec.params["sql_db_url"]
+    stored = {}
+    for depth in (31, 32, 100):
+        async with transformation_db as db:
+            await db.insert_processes({bytes([depth]) * 32: _nested(depth)})
+        async with transformation_db as db:
+            found = await db.get_processes([bytes([depth]) * 32])
+        stored[depth] = found.get(bytes([depth]) * 32) == _nested(depth)
+    assert stored == {31: True, 32: backend != "mariadb", 100: backend != "mariadb"}
+    if backend == "mysql":
+        with pytest.raises(DBAPIError, match="exceeds the maximum depth"):
+            async with transformation_db as db:
+                await db.insert_processes({b"x" * 32: _nested(101)})
 
 
 async def test_insert_compute_parcels(
