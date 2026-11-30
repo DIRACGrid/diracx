@@ -75,19 +75,28 @@ async def test_each_transformation_is_one_row_a_runner_can_start(
         assert loaded[entry_id] == StoredProcess(subgraph(packed, entry_id), entry_id)
 
 
-async def test_resubmitting_costs_a_lookup_and_no_validation(
-    transformation_db: TransformationDB, packed, monkeypatch
+async def test_resubmitting_stores_nothing_new(
+    transformation_db: TransformationDB, packed
 ):
     async with transformation_db as db:
         first = await store_process(db, packed, "#merge.cwl")
-
-        def refuse(_):
-            raise AssertionError("validated a stored process")
-
-        monkeypatch.setattr(processes, "validate_packed", refuse)
         again = await store_process(db, copy.deepcopy(packed), "#merge.cwl")
         assert first == again
         assert await count_processes(db) == 1
+
+
+async def test_the_document_is_validated_before_anything_reads_it(
+    transformation_db: TransformationDB, packed, monkeypatch
+):
+    def refuse(document):
+        raise InvalidProcessError("refused")
+
+    monkeypatch.setattr(processes, "validate_packed", refuse)
+    for name in ("check_self_contained", "check_policy", "entry_identity"):
+        monkeypatch.setattr(processes, name, None)
+    async with transformation_db as db:
+        with pytest.raises(InvalidProcessError, match="refused"):
+            await store_process(db, packed, "#merge.cwl")
 
 
 async def test_an_edit_stores_a_new_row_and_keeps_the_old(
@@ -105,8 +114,14 @@ async def test_an_edit_stores_a_new_row_and_keeps_the_old(
     "mutate, error",
     [
         (
-            lambda d: entry(d, "#merge.cwl")["steps"][0].update(run="merge.cwl"),
+            lambda d: entry(d, "#lb-run-app.cwl")["inputs"][0].update(
+                default={"class": "Directory", "location": "https://example.org/d"}
+            ),
             NotSelfContainedError,
+        ),
+        (
+            lambda d: entry(d, "#merge.cwl")["steps"][0].update(run="merge.cwl"),
+            InvalidProcessError,
         ),
         (
             lambda d: entry(d, "#lb-run-app.cwl")["requirements"].append(
@@ -116,6 +131,13 @@ async def test_an_edit_stores_a_new_row_and_keeps_the_old(
         ),
         (
             lambda d: entry(d, "#merge.cwl").update(nonsense=1),
+            InvalidProcessError,
+        ),
+        # Malformed documents, which the checks after validation cannot read
+        (lambda d: d.update({"$graph": None}), InvalidProcessError),
+        (lambda d: entry(d, "#merge.cwl").update(steps="abc"), InvalidProcessError),
+        (
+            lambda d: entry(d, "#lb-run-app.cwl").update(id=["#lb-run-app.cwl"]),
             InvalidProcessError,
         ),
     ],
@@ -128,6 +150,16 @@ async def test_refused_processes_store_nothing(
         with pytest.raises(error):
             await store_process(db, packed, "#merge.cwl")
         assert await count_processes(db) == 0
+
+
+async def test_a_process_packed_as_itself_is_stored(
+    transformation_db: TransformationDB, packed
+):
+    # cwltool --pack writes a process that runs nothing without a $graph
+    tool = {"cwlVersion": "v1.2", **entry(packed, "#lb-run-app.cwl"), "id": "#main"}
+    async with transformation_db as db:
+        process_id = await store_process(db, tool, "#main")
+        assert await load_process(db, process_id) == StoredProcess(tool, "#main")
 
 
 async def test_an_unknown_entry_is_refused(transformation_db: TransformationDB, packed):
