@@ -108,6 +108,30 @@ async def packer_with_extra_optional(
     yield ComputeParcel(input_ids=[])
 
 
+async def packer_positional_or_keyword(
+    packer_args: GroupArgs, inputs, flush, feeder_active, input_overview
+):
+    yield ComputeParcel(input_ids=[])
+
+
+async def packer_with_var_positional(
+    *args, packer_args: GroupArgs, inputs, flush, feeder_active, input_overview
+):
+    yield ComputeParcel(input_ids=[])
+
+
+async def packer_positional_only(
+    packer_args: GroupArgs, inputs, flush, feeder_active, input_overview, /
+):
+    yield ComputeParcel(input_ids=[])
+
+
+async def packer_with_extra_positional(
+    extra, /, *, packer_args: GroupArgs, inputs, flush, feeder_active, input_overview
+):
+    yield ComputeParcel(input_ids=[])
+
+
 async def packer_untyped_args(
     *, packer_args: dict, inputs, flush, feeder_active, input_overview
 ):
@@ -220,6 +244,25 @@ def test_load_shipped_fixed_size_packer():
 def test_load_accepts_var_keyword(register):
     register(packer_with_kwargs)
     assert load_plugin(PACKER_KIND, "Kwargs")[1] is GroupArgs
+
+
+@pytest.mark.parametrize(
+    ("plugin", "error"),
+    [
+        (packer_positional_or_keyword, None),
+        (packer_with_var_positional, None),
+        (packer_positional_only, "positional only"),
+        (packer_with_extra_positional, "'extra'"),
+    ],
+)
+def test_load_checks_positional_parameters(register, plugin, error):
+    """The core calls plugins with keywords only, so positional parameters matter."""
+    register(plugin)
+    if error is None:
+        assert load_plugin(PACKER_KIND, "Packer")[0] is plugin
+    else:
+        with pytest.raises(ConfigurationError, match=error):
+            load_plugin(PACKER_KIND, "Packer")
 
 
 def test_load_requires_plugin_args_annotation(register):
