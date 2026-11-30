@@ -32,4 +32,11 @@ def test_generate_helm_values(tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert output_file.is_file()
 
-    assert isinstance(yaml.safe_load(output_file.read_text()), dict)
+    values = yaml.safe_load(output_file.read_text())
+    assert isinstance(values, dict)
+
+    # The chart names these databases from internalName: they must never take
+    # the name of DIRAC's database
+    sql_dbs = values["diracx"]["sqlDbs"]["dbs"]
+    assert sql_dbs["AuthDB"]["internalName"] == "DiracXAuthDB"
+    assert sql_dbs["TransformationDB"]["internalName"] == "DiracXTransformationDB"
