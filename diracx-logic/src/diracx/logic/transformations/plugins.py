@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar, cast, get_type_hints
 
+from cachetools import LRUCache, cached
+
 from diracx.core.exceptions import ConfigurationError
 from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.models.transformation import INJECTED, Feeder, Packer, PluginArgs
@@ -91,7 +93,8 @@ def _check_contract(
     Every contract keyword must be accepted (a ``**kwargs`` accepts them all)
     and must not default to ``INJECTED``, since the core always passes it. Any
     other parameter must have a default since the core never passes it:
-    ``INJECTED`` for what the core supplies, a plain value otherwise.
+    ``INJECTED`` for what the core supplies, a plain value otherwise. Until the
+    tasks resolve ``INJECTED`` parameters, a plugin declaring one is refused.
     """
     signature = inspect.signature(plugin)
     expected = kind.core_params | {kind.args_param}
@@ -114,6 +117,17 @@ def _check_contract(
             f"{kind.name.capitalize()} {name!r} marks the contract parameter(s) "
             f"{', '.join(marked)} as INJECTED; the core always passes them"
         )
+    injected = sorted(
+        p
+        for p, param in signature.parameters.items()
+        if p not in expected and param.default is INJECTED
+    )
+    if injected:
+        # TODO: drop once the tasks that run plugins resolve INJECTED parameters
+        raise ConfigurationError(
+            f"{kind.name.capitalize()} {name!r} has INJECTED parameter(s) "
+            f"{', '.join(injected)}, which are not supported yet"
+        )
 
 
 def load_plugin(
@@ -123,7 +137,8 @@ def load_plugin(
 
     The highest priority extension registering ``name`` under the kind's
     entry-point group wins. The arguments model is the annotation of the
-    plugin's ``kind.args_param`` parameter.
+    plugin's ``kind.args_param`` parameter. Successful loads are cached, so a
+    plugin is loaded and checked once per process.
 
     Args:
         kind: Extension point to load from (``FEEDER_KIND``, ``PACKER_KIND``).
@@ -137,9 +152,24 @@ def load_plugin(
         ConfigurationError: If nothing is registered under ``name``, the plugin
             is not an async generator function, it does not accept the
             contract's keyword parameters, it requires a parameter the contract
-            never passes, it marks a contract parameter as ``INJECTED``, or its
-            arguments parameter is not annotated with a ``PluginArgs`` subclass.
+            never passes, it marks a contract parameter as ``INJECTED``, it
+            declares an ``INJECTED`` dependency (not supported yet), one of its
+            annotations cannot be evaluated, or its arguments parameter is not
+            annotated with a ``PluginArgs`` subclass.
     """
+    plugin, args_model = _load_plugin(kind, name)
+    # The runtime checks in _load_plugin stand in for what mypy cannot see
+    # through an entry point.
+    return cast(PluginT, plugin), args_model
+
+
+# Cached apart from load_plugin, whose generic return type the decorator would
+# erase.
+@cached(cache=LRUCache(maxsize=128))
+def _load_plugin(
+    kind: PluginKind[Any], name: str
+) -> tuple[Callable[..., Any], type[PluginArgs]]:
+    """Find and check a plugin; see ``load_plugin``."""
     entry_points = select_from_extension(group=kind.group, name=name)
     if not entry_points:
         raise ConfigurationError(
@@ -151,15 +181,22 @@ def load_plugin(
             f"{kind.name.capitalize()} {name!r} must be an async generator function"
         )
     _check_contract(kind, name, plugin)
-    args_model = get_type_hints(plugin).get(kind.args_param)
+    try:
+        hints = get_type_hints(plugin)
+    except Exception as e:
+        # Evaluating string annotations runs the plugin module's code: a typo,
+        # or a name imported only under TYPE_CHECKING, raises here.
+        raise ConfigurationError(
+            f"{kind.name.capitalize()} {name!r} has annotations that cannot be "
+            f"evaluated: {e!r}"
+        ) from e
+    args_model = hints.get(kind.args_param)
     if not (isinstance(args_model, type) and issubclass(args_model, PluginArgs)):
         raise ConfigurationError(
             f"{kind.name.capitalize()} {name!r} must annotate {kind.args_param} "
             "with a PluginArgs subclass"
         )
-    # The runtime checks above stand in for what mypy cannot see through an
-    # entry point.
-    return cast(PluginT, plugin), args_model
+    return plugin, args_model
 
 
 def validate_plugin_args(

@@ -131,6 +131,23 @@ async def packer_untyped_args(
     yield ComputeParcel(input_ids=[])
 
 
+async def feeder_with_unresolvable_annotation(
+    *,
+    feeder_args: CountArgs,
+    feeder_state: OnlyImportedForTypeChecking,  # noqa: F821
+    scouting: bool,
+):
+    yield NoMoreFeederInputs()
+
+
+@pytest.fixture(autouse=True)
+def clear_plugin_cache():
+    """Each test registers its own plugins, often under the same name."""
+    plugins_module._load_plugin.cache_clear()
+    yield
+    plugins_module._load_plugin.cache_clear()
+
+
 @pytest.fixture
 def register(monkeypatch):
     """Make ``select_from_extension`` return the given plugin for any name."""
@@ -206,10 +223,28 @@ def test_load_accepts_extra_optional_param(register):
     assert load_plugin(PACKER_KIND, "Optional")[1] is GroupArgs
 
 
-def test_load_accepts_injected_param(register):
-    """Loading only checks the signature; the task running the plugin injects."""
+def test_load_rejects_injected_param_until_supported(register):
+    """The tasks running plugins do not resolve INJECTED parameters yet."""
     register(feeder_with_injected)
-    assert load_plugin(FEEDER_KIND, "Catalogue") == (feeder_with_injected, CountArgs)
+    with pytest.raises(ConfigurationError, match="catalogue, which are not supported"):
+        load_plugin(FEEDER_KIND, "Catalogue")
+
+
+def test_load_rejects_unresolvable_annotation(register):
+    register(feeder_with_unresolvable_annotation)
+    with pytest.raises(ConfigurationError, match="OnlyImportedForTypeChecking"):
+        load_plugin(FEEDER_KIND, "Unresolvable")
+
+
+def test_load_is_cached(monkeypatch):
+    loads = []
+    entry_point = SimpleNamespace(load=lambda: loads.append(1) or good_feeder)
+    monkeypatch.setattr(
+        plugins_module, "select_from_extension", lambda **_: [entry_point]
+    )
+    assert load_plugin(FEEDER_KIND, "Count") == (good_feeder, CountArgs)
+    assert validate_plugin_args(FEEDER_KIND, "Count", None) == CountArgs()
+    assert len(loads) == 1
 
 
 def test_load_shipped_fixed_size_packer():
