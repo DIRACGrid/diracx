@@ -483,26 +483,27 @@ def _nested(depth: int) -> dict:
     return document
 
 
-async def test_how_deep_a_stored_process_may_be_nested(
+async def test_a_process_too_deep_for_the_database_is_refused_not_lost(
     transformation_db: TransformationDB, request
 ):
     # Nothing checking a submitted process bounds how deep it nests yet, and
-    # the backends differ: MariaDB's json_valid fails from 32 levels deep, and
-    # INSERT IGNORE then skips the row without an error; MySQL's JSON type
-    # refuses more than 100. Real processes nest about 10 deep.
-    backend = request.node.callspec.params["sql_db_url"]
-    stored = {}
-    for depth in (31, 32, 100):
+    # the backends differ: MariaDB checks that it is valid JSON, which fails
+    # from 32 levels deep; MySQL's JSON type refuses more than 100. Real
+    # processes nest about 10 deep.
+    limit = {"sqlite": None, "mysql": 100, "mariadb": 31}[
+        request.node.callspec.params["sql_db_url"]
+    ]
+    for depth in (31, 32, 100, 101):
+        key = bytes([depth]) * 32
+        if limit is not None and depth > limit:
+            with pytest.raises(DBAPIError):
+                async with transformation_db as db:
+                    await db.insert_processes({key: _nested(depth)})
+            continue
         async with transformation_db as db:
-            await db.insert_processes({bytes([depth]) * 32: _nested(depth)})
+            await db.insert_processes({key: _nested(depth)})
         async with transformation_db as db:
-            found = await db.get_processes([bytes([depth]) * 32])
-        stored[depth] = found.get(bytes([depth]) * 32) == _nested(depth)
-    assert stored == {31: True, 32: backend != "mariadb", 100: backend != "mariadb"}
-    if backend == "mysql":
-        with pytest.raises(DBAPIError, match="exceeds the maximum depth"):
-            async with transformation_db as db:
-                await db.insert_processes({b"x" * 32: _nested(101)})
+            assert await db.get_processes([key]) == {key: _nested(depth)}
 
 
 async def test_insert_compute_parcels(
