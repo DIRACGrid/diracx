@@ -20,7 +20,8 @@ on:
 # workflow, so a publish waiting for approval does not hold every later push.
 #
 # Release flow: merging the release PR makes release-please create a draft
-# release, with no tag. Publishing the draft triggers build, publish and docker.
+# release, with no tag. Publishing the draft triggers build, publish, docker
+# and release-tags.
 
 permissions: {}
 
@@ -199,12 +200,10 @@ jobs:
           skip-existing: true
 
   docker:
-    # Release images only after the wheels are on PyPI. publish is skipped on
-    # non-release runs, so check results explicitly instead of the implicit success().
-    needs:
-      - build
-      - publish
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.publish.result == 'success' || needs.build.outputs.create-release != 'true') }}
+    # Builds the images once and pushes them by digest only, with no tag. A
+    # release starts this job at once, before the pypi approval: the release
+    # tags are attached by release-tags, after the wheels are on PyPI.
+    needs: build
     # Each push to main builds the :dev images: a newer push cancels the older
     # build, so an older commit cannot overwrite :dev (the dev-tags job moves the
     # tags once all three images exist). Releases are never cancelled.
@@ -215,12 +214,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       push-dev: ${{ env.PUSH_DEV }}
-      services-digest: ${{ steps.build-services-dev.outputs.digest }}
-      tasks-digest: ${{ steps.build-tasks-dev.outputs.digest }}
-      client-digest: ${{ steps.build-client-dev.outputs.digest }}
+      services-digest: ${{ steps.build-services.outputs.digest }}
+      tasks-digest: ${{ steps.build-tasks.outputs.digest }}
+      client-digest: ${{ steps.build-client.outputs.digest }}
     env:
       # Only main pushes and the nightly run update :dev; PRs build without pushing.
       PUSH_DEV: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.repository == 'DIRACGrid/diracx' && github.ref_name == 'main' }}
+      PUSH: ${{ needs.build.outputs.create-release == 'true' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.repository == 'DIRACGrid/diracx' && github.ref_name == 'main') }}
     permissions:
       contents: read
       packages: write          # push images to ghcr.io
@@ -245,140 +245,57 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A re-run of failed jobs only fills in what is missing:
-      # an image already pushed for this tag is kept, not replaced by a new
-      # build with another digest. Only a registry 404 counts as missing: any
-      # other answer fails the step rather than risk replacing the image. An
-      # existing image with no provenance (its attestation failed) is attested
-      # here; one that has it is not attested again.
-      - name: Check existing release images
-        id: existing
-        if: ${{ needs.build.outputs.create-release == 'true' }}
-        env:
-          TAG: ${{ needs.build.outputs.new-version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
-          for img in services tasks client; do
-            repo="diracgrid/diracx/$img"
-            ref="ghcr.io/$repo:$TAG"
-            token="$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$repo:pull" | jq -er .token)"
-            headers="$(mktemp)"
-            code="$(curl -sS --head -o /dev/null -D "$headers" -w '%{http_code}' \
-              -H "Authorization: Bearer $token" -H "Accept: $accept" \
-              "https://ghcr.io/v2/$repo/manifests/$TAG")"
-            if [[ "$code" == 404 ]]; then
-              echo "::notice::$ref not found, building it"
-              continue
-            elif [[ "$code" != 200 ]]; then
-              echo "::error::cannot check $ref: HTTP $code"
-              exit 1
-            fi
-            digest="$(tr -d '\r' < "$headers" | awk 'tolower($1) == "docker-content-digest:" {print $2}')"
-            if [[ "$digest" != sha256:* ]]; then
-              echo "::error::no digest for $ref"
-              exit 1
-            fi
-            echo "::notice::$ref already exists, not rebuilding it"
-            echo "$img=true" >> "$GITHUB_OUTPUT"
-            # 404 when the digest has no attestation (gh prints the error body
-            # on stdout, so drop it). Any other error is treated the same, at
-            # worst attesting the image twice.
-            count="$(gh api "repos/$GITHUB_REPOSITORY/attestations/$digest" --jq '.attestations | length' 2>/dev/null)" || count=0
-            if [[ "$count" == 0 ]]; then
-              echo "::warning::$ref has no build provenance, attesting $digest"
-              echo "$img-unattested=$digest" >> "$GITHUB_OUTPUT"
-            fi
-          done
-
-      - name: Build and push services (release)
-        id: build-services-release
+      - name: Build services
+        id: build-services
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: ${{ needs.build.outputs.create-release == 'true' && steps.existing.outputs.services != 'true' }}
         with:
           context: .
           file: containers/Dockerfile
           build-args: PIXI_ENV=container-services
-          push: true
-          tags: "ghcr.io/diracgrid/diracx/services:${{ needs.build.outputs.new-version }}"
+          # Pushed by digest only: dev-tags or release-tags attach the tags.
+          outputs: type=image,name=ghcr.io/diracgrid/diracx/services,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
           platforms: linux/amd64,linux/arm64
       - name: Attest services (release)
-        if: ${{ needs.build.outputs.create-release == 'true' && (steps.existing.outputs.services != 'true' || steps.existing.outputs.services-unattested != '') }}
+        if: ${{ needs.build.outputs.create-release == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/diracgrid/diracx/services
-          subject-digest: ${{ steps.build-services-release.outputs.digest || steps.existing.outputs.services-unattested }}
+          subject-digest: ${{ steps.build-services.outputs.digest }}
           push-to-registry: true
-      - name: Build and push tasks (release)
-        id: build-tasks-release
+      - name: Build tasks
+        id: build-tasks
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: ${{ needs.build.outputs.create-release == 'true' && steps.existing.outputs.tasks != 'true' }}
         with:
           context: .
           file: containers/Dockerfile
           build-args: PIXI_ENV=container-tasks
-          push: true
-          tags: "ghcr.io/diracgrid/diracx/tasks:${{ needs.build.outputs.new-version }}"
+          # Pushed by digest only: dev-tags or release-tags attach the tags.
+          outputs: type=image,name=ghcr.io/diracgrid/diracx/tasks,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
           platforms: linux/amd64,linux/arm64
       - name: Attest tasks (release)
-        if: ${{ needs.build.outputs.create-release == 'true' && (steps.existing.outputs.tasks != 'true' || steps.existing.outputs.tasks-unattested != '') }}
+        if: ${{ needs.build.outputs.create-release == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/diracgrid/diracx/tasks
-          subject-digest: ${{ steps.build-tasks-release.outputs.digest || steps.existing.outputs.tasks-unattested }}
+          subject-digest: ${{ steps.build-tasks.outputs.digest }}
           push-to-registry: true
-      - name: Build and push client (release)
-        id: build-client-release
+      - name: Build client
+        id: build-client
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: ${{ needs.build.outputs.create-release == 'true' && steps.existing.outputs.client != 'true' }}
         with:
           context: .
           file: containers/Dockerfile
           build-args: PIXI_ENV=container-client
-          push: true
-          tags: "ghcr.io/diracgrid/diracx/client:${{ needs.build.outputs.new-version }}"
+          # Pushed by digest only: dev-tags or release-tags attach the tags.
+          outputs: type=image,name=ghcr.io/diracgrid/diracx/client,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
           platforms: linux/amd64,linux/arm64
       - name: Attest client (release)
-        if: ${{ needs.build.outputs.create-release == 'true' && (steps.existing.outputs.client != 'true' || steps.existing.outputs.client-unattested != '') }}
+        if: ${{ needs.build.outputs.create-release == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/diracgrid/diracx/client
-          subject-digest: ${{ steps.build-client-release.outputs.digest || steps.existing.outputs.client-unattested }}
+          subject-digest: ${{ steps.build-client.outputs.digest }}
           push-to-registry: true
-
-      - name: Build services (dev)
-        id: build-services-dev
-        if: ${{ needs.build.outputs.create-release != 'true' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: containers/Dockerfile
-          build-args: PIXI_ENV=container-services
-          # Pushed by digest only: the :dev tags are moved together below.
-          outputs: type=image,name=ghcr.io/diracgrid/diracx/services,push-by-digest=true,name-canonical=true,push=${{ env.PUSH_DEV }}
-          platforms: linux/amd64,linux/arm64
-      - name: Build tasks (dev)
-        id: build-tasks-dev
-        if: ${{ needs.build.outputs.create-release != 'true' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: containers/Dockerfile
-          build-args: PIXI_ENV=container-tasks
-          # Pushed by digest only: the :dev tags are moved together below.
-          outputs: type=image,name=ghcr.io/diracgrid/diracx/tasks,push-by-digest=true,name-canonical=true,push=${{ env.PUSH_DEV }}
-          platforms: linux/amd64,linux/arm64
-      - name: Build client (dev)
-        id: build-client-dev
-        if: ${{ needs.build.outputs.create-release != 'true' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: containers/Dockerfile
-          build-args: PIXI_ENV=container-client
-          # Pushed by digest only: the :dev tags are moved together below.
-          outputs: type=image,name=ghcr.io/diracgrid/diracx/client,push-by-digest=true,name-canonical=true,push=${{ env.PUSH_DEV }}
-          platforms: linux/amd64,linux/arm64
 
   dev-tags:
     # Moves the three :dev tags in a group that is never cancelled, so a newer
@@ -421,4 +338,78 @@ jobs:
             img="${pair%%=*}"
             docker buildx imagetools create \
               -t "ghcr.io/diracgrid/diracx/$img:dev" "ghcr.io/diracgrid/diracx/$img@${pair#*=}"
+          done
+
+  release-tags:
+    # Attaches the release tags once the wheels are on PyPI, to the digests the
+    # docker job built. A re-run of this job tags the same digests, so a
+    # release tag never points to an image rebuilt later. A tag that already
+    # points to another digest is never moved.
+    needs:
+      - build
+      - publish
+      - docker
+    if: ${{ needs.build.outputs.create-release == 'true' }}
+    concurrency:
+      group: docker-release-tags-${{ needs.build.outputs.new-version }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write          # tag the release images on ghcr.io
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to GitHub container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the release images
+        env:
+          TAG: ${{ needs.build.outputs.new-version }}
+          SERVICES: ${{ needs.docker.outputs.services-digest }}
+          TASKS: ${{ needs.docker.outputs.tasks-digest }}
+          CLIENT: ${{ needs.docker.outputs.client-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in "services=$SERVICES" "tasks=$TASKS" "client=$CLIENT"; do
+            if [[ ! "${pair#*=}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::No digest for the ${pair%%=*} release image: '${pair#*=}'"
+              exit 1
+            fi
+          done
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+          # Check all three tags before moving any, so a conflict leaves no
+          # release half-tagged.
+          todo=()
+          for pair in "services=$SERVICES" "tasks=$TASKS" "client=$CLIENT"; do
+            img="${pair%%=*}"
+            digest="${pair#*=}"
+            repo="diracgrid/diracx/$img"
+            ref="ghcr.io/$repo:$TAG"
+            # Only a registry 404 counts as missing: any other answer fails.
+            token="$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$repo:pull" | jq -er .token)"
+            headers="$(mktemp)"
+            code="$(curl -sS --head -o /dev/null -D "$headers" -w '%{http_code}' \
+              -H "Authorization: Bearer $token" -H "Accept: $accept" \
+              "https://ghcr.io/v2/$repo/manifests/$TAG")"
+            if [[ "$code" == 200 ]]; then
+              current="$(tr -d '\r' < "$headers" | awk 'tolower($1) == "docker-content-digest:" {print $2}')"
+              if [[ "$current" == "$digest" ]]; then
+                echo "::notice::$ref already points to $digest"
+                continue
+              fi
+              echo "::error::$ref points to $current, not to $digest built by this run: a release tag is never moved"
+              exit 1
+            elif [[ "$code" != 404 ]]; then
+              echo "::error::cannot check $ref: HTTP $code"
+              exit 1
+            fi
+            todo+=("$ref=ghcr.io/$repo@$digest")
+          done
+          # client last: Renovate watches it, so it only sees complete releases.
+          for item in ${todo[@]+"${todo[@]}"}; do
+            docker buildx imagetools create -t "${item%%=*}" "${item#*=}"
           done

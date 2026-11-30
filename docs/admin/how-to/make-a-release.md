@@ -35,7 +35,7 @@ At this stage, there is a new `diracx` and `diracx-chart` release.
 
 Retry, don't repair: a published tag is never fixed or published a second time.
 
-- **Retry** when the failure is temporary (a PyPI or `ghcr.io` error, a timeout, an approval that came too late): use **Re-run failed jobs** on the same run, soon after it failed. The re-run uploads the wheels and sdists that the original run built and skips the files and images already published, so nothing is replaced.
+- **Retry** when the failure is temporary (a PyPI or `ghcr.io` error, a timeout, an approval that came too late): use **Re-run failed jobs** on the same run. The re-run publishes what the original run built: the same wheels and sdists (files already on PyPI are skipped) and the same image digests, so nothing is rebuilt or replaced.
 - **Release the next patch version** in every other case: the fix needs a change to the code or to `deployment.yml`, or the run is older than 30 days and its build artifact is gone. A re-run uses the workflow of the tagged commit, so it cannot pick up a fix.
 
 To abandon version `X` and release `X+1`:
