@@ -21,7 +21,7 @@ dependencies = [
     "pydantic-settings",
     "pyyaml",
     "sh",
-    "signurlarity >=0.3.1",
+    "signurlarity >=0.3.2",
     "diraccommon >=9.0.18",
     "rfc8785 >=0.1.4",
 ]
@@ -56,7 +56,7 @@ properties_module = "diracx.core.properties"
 config = "diracx.core.config.schema:Config"
 extension = "diracx"
 
-[project.entry-points."diracx.resources"]
+[project.entry-points."diracx.core.resources"]
 find_compatible_platforms = "diracx.core.resources:find_compatible_platforms"
 
 [build-system]

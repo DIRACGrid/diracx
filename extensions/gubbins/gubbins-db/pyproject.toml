@@ -28,7 +28,7 @@ Security = "https://github.com/DIRACGrid/diracx/security/policy"
 [project.optional-dependencies]
 testing = ["gubbins-testing", "diracx-testing"]
 
-[project.entry-points."diracx.dbs.sql"]
+[project.entry-points."diracx.db.sql"]
 LollygagDB = "gubbins.db.sql:LollygagDB"
 JobDB = "gubbins.db.sql:GubbinsJobDB"
 # --8<-- [start:my_pilots_db_entry_point]
@@ -57,7 +57,7 @@ addopts = [
     # Both gubbins and diracx are needed here
     "-pgubbins.testing",
     "-pdiracx.testing",
-    "-pdiracx.testing.osdb",
+    "-pdiracx.testing.osdb", "-pdiracx.testing.sqldb",
     "--import-mode=importlib",
 ]
 asyncio_mode = "auto"
