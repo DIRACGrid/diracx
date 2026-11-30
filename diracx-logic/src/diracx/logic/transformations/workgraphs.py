@@ -11,10 +11,11 @@ its transformation to ``Active``, which is when the feeder starts.
 The document is the one ``cwltool --pack`` makes: a ``$graph`` whose ``#main``
 entry is the workgraph, its step's ``run`` naming another entry (``#gauss``)
 or holding an inline body, and ``dirac:`` names written as full IRIs. It must
-pass :func:`~diracx.core.cwl.check_self_contained`. Two pieces of the process
-ingestion of DIRACGrid/diracx#1080 are not merged yet and have placeholders
-here: reading the ``dirac:`` hints (``split_dirac_hints``, #1120) and storing
-the process (``store_process``, #1118).
+pass :func:`~diracx.core.cwl.check_self_contained`, then the submission rules
+of :func:`~diracx.core.cwl.check_policy`. Two pieces of the process ingestion
+of DIRACGrid/diracx#1080 are not merged yet and have placeholders here:
+reading the ``dirac:`` hints (``split_dirac_hints``, #1120) and storing the
+process (``store_process``, #1118).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from uuid_utils import UUID, uuid7
 
 from diracx.core.cwl import (
     NotSelfContainedError,
+    check_policy,
     check_self_contained,
     entry_identity,
     format_reference,
@@ -98,8 +100,8 @@ def ingest_process(
     """Return the identity a step's process is stored under, and what is stored.
 
     Placeholder for ``store_process`` (DIRACGrid/diracx#1118), which also
-    checks the process against the VO policy and validates it with
-    ``cwl-utils`` before storing it. The identity and the stored document are
+    validates the process with ``cwl-utils`` before storing it; the document
+    has already passed ``check_policy``. The identity and the stored document are
     already those of DIRACGrid/diracx#1114: what is stored is the document the
     step runs, which a runner can start.
 
@@ -336,6 +338,8 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
     document = dict(document)
     try:
         check_self_contained(document)
+        # PolicyViolationError is a ValueError
+        check_policy(document)
     except (NotSelfContainedError, ValueError) as exc:
         raise InvalidWorkgraphError([str(exc)]) from exc
 

@@ -189,6 +189,34 @@ def test_not_self_contained():
     assert "is not in $graph" in error
 
 
+def test_policy_refuses_built_image():
+    """An image built on the worker node is refused (check_policy, #1116)."""
+    document = simulation()
+    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
+    gauss["requirements"] = [
+        {"class": "DockerRequirement", "dockerFile": "FROM centos:7"}
+    ]
+    (error,) = errors_of(document)
+    assert "dockerFile" in error
+
+
+def test_policy_refuses_unknown_requirement():
+    document = simulation()
+    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
+    gauss["requirements"] = [{"class": "https://example.org/cwl#Custom"}]
+    (error,) = errors_of(document)
+    assert "https://example.org/cwl#Custom" in error
+
+
+def test_policy_refuses_oversized_process():
+    document = simulation()
+    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
+    gauss["doc"] = "x" * (300 * 1024)
+    (error,) = errors_of(document)
+    assert "#gauss.cwl is" in error
+    assert "bytes, more than" in error
+
+
 def test_packed_without_main():
     document = simulation()
     main_of(document)["id"] = "#workgraph"
@@ -313,7 +341,9 @@ def test_repeated_hint_class():
 def test_non_string_hint_class():
     document = simulation()
     main_of(document)["hints"].append({"class": ["a"]})
-    assert errors_of(document) == ["workflow: a hint class must be a string, not ['a']"]
+    # check_policy refuses it before the hints are read
+    (error,) = errors_of(document)
+    assert "['a']" in error
 
 
 def test_repeated_input_id():
