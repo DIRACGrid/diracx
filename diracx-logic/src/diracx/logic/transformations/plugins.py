@@ -96,43 +96,26 @@ def _check_contract(
     other parameter must have a default since the core never passes it:
     ``INJECTED`` for what the core supplies, a plain value otherwise.
     """
-    params = inspect.signature(plugin).parameters
+    signature = inspect.signature(plugin)
     expected = kind.core_params | {kind.args_param}
-    has_var_keyword = any(
-        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-    )
-    missing = sorted(
+    try:
+        signature.bind(**dict.fromkeys(sorted(expected)))
+    except TypeError as e:
+        raise ConfigurationError(
+            f"{kind.name.capitalize()} {name!r} cannot be called with the "
+            f"{kind.name} contract ({', '.join(sorted(expected))}): {e}"
+        ) from e
+    # bind() only sees that these have a default; INJECTED there would make
+    # the core supply a value the contract already passes.
+    marked = sorted(
         p
         for p in expected
-        if not has_var_keyword
-        and (p not in params or params[p].kind not in _KEYWORD_KINDS)
-    )
-    if missing:
-        raise ConfigurationError(
-            f"{kind.name.capitalize()} {name!r} does not accept the keyword "
-            f"parameter(s) {', '.join(missing)} required by the {kind.name} contract"
-        )
-    marked = sorted(
-        p for p in expected if p in params and params[p].default is INJECTED
+        if p in signature.parameters and signature.parameters[p].default is INJECTED
     )
     if marked:
         raise ConfigurationError(
             f"{kind.name.capitalize()} {name!r} marks the contract parameter(s) "
             f"{', '.join(marked)} as INJECTED; the core always passes them"
-        )
-    unexpected = sorted(
-        p.name
-        for p in params.values()
-        if p.name not in expected
-        and p.default is inspect.Parameter.empty
-        and p.kind
-        not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-    )
-    if unexpected:
-        raise ConfigurationError(
-            f"{kind.name.capitalize()} {name!r} requires the parameter(s) "
-            f"{', '.join(unexpected)}, which the {kind.name} contract never passes; "
-            "give each a default, INJECTED if the core should supply it"
         )
 
 
