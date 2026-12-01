@@ -1,6 +1,6 @@
 ## Add a feeder or packer
 
-Feeders and packers are the plugins that shape a transformation's input pool ([DX-ADR-006](../../adr/DX-ADR-006_extensions.md)). A **feeder** finds new inputs, for example by generating seeds or querying a file catalogue. A **packer** groups the transformation's `Unassigned` inputs into parcels. Both follow one rule: **plugins propose, the core writes.** A plugin yields descriptions of what should happen, and only the core turns them into database rows.
+Feeders and packers are the plugins that shape a transformation's input pool ([DX-ADR-006](../../adr/DX-ADR-006_extensions.md)). A **feeder** finds new inputs, for example by generating seeds or querying a file catalog. A **packer** groups the transformation's `Unassigned` inputs into parcels. Both follow one rule: **plugins propose, the core writes.** A plugin yields descriptions of what should happen, and only the core turns them into database rows.
 
 This guide describes the contract as implemented. It extends the sketches in DX-ADR-006, where plugins are synchronous generators and injected parameters have no default, with async generators and the `INJECTED` marker.
 
@@ -18,7 +18,7 @@ A plugin is an async generator function that takes keyword-only parameters of th
 | ------------------------- | --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | **Core parameters**       | the core, at each call                  | invocation     | the transformation's rows (`FeederState`, `Inputs`, `FeederEnabled`), or an operator's instruction (`flush`) | `feeder_state`, `scouting`; `inputs`, `flush`, `feeder_active` |
 | **Arguments model**       | the workgraph submitter, then hooks     | transformation | the `FeederArgs` / `PackerArgs` column                                                                       | a seed count, a dataset name, a group size                     |
-| **Injected dependencies** | the DiracX administrator, at deployment | installation   | settings (environment variables), DBs                                                                        | a catalogue's URL and credentials, a database                  |
+| **Injected dependencies** | the DiracX administrator, at deployment | installation   | settings (environment variables), DBs                                                                        | a catalog's URL and credentials, a database                    |
 
 Together, the arguments parameter and the core parameters form the plugin's **contract**: the `Feeder` or `Packer` Protocol it must match. Injected dependencies are not part of the contract, since each plugin declares its own.
 
@@ -30,7 +30,7 @@ When deciding where a value belongs, ask who should be able to change it:
 
 - A value the core already knows at call time is a **core parameter**. The set is fixed by the contract, so you cannot add one.
 - A value that differs between transformations goes in the **arguments model**. Users set it when they submit, so it must be safe for them to choose.
-- A value that is the same for every transformation in an installation is an **injected dependency**. A catalogue URL is one: storing it per transformation would mean rewriting every row when the service moves, and it would let any submitter point the plugin at a server of their choice. If a transformation must choose between a few instances of a service, put the instance *name* in the arguments model and keep the mapping from name to URL in settings.
+- A value that is the same for every transformation in an installation is an **injected dependency**. A catalog URL is one: storing it per transformation would mean rewriting every row when the service moves, and it would let any submitter point the plugin at a server of their choice. If a transformation must choose between a few instances of a service, put the instance *name* in the arguments model and keep the mapping from name to URL in settings.
 
 ### Define the arguments model
 
@@ -167,32 +167,32 @@ from diracx.core.models.transformation import INJECTED
 from diracx.core.settings import ServiceSettingsBase
 
 
-class CatalogueSettings(ServiceSettingsBase):
+class CatalogSettings(ServiceSettingsBase):
     model_config = ServiceSettingsBase.model_config | {
-        "env_prefix": "GUBBINS_CATALOGUE_",
+        "env_prefix": "GUBBINS_CATALOG_",
         "use_attribute_docstrings": True,
     }
 
     url: AnyHttpUrl
-    """Base URL of the file catalogue."""
+    """Base URL of the file catalog."""
 
 
-class CatalogueFeederArgs(PluginArgs):
+class CatalogFeederArgs(PluginArgs):
     dataset: str
     """Dataset whose files become inputs."""
 
 
-async def catalogue_feeder(
+async def catalog_feeder(
     *,
-    feeder_args: CatalogueFeederArgs,
+    feeder_args: CatalogFeederArgs,
     feeder_state: Mapping[str, JsonValue],
     scouting: bool,
-    catalogue: CatalogueSettings = INJECTED,
+    catalog: CatalogSettings = INJECTED,
 ) -> AsyncGenerator[FeederProposal, None]:
     since = feeder_state.get("since")
     started = datetime.now(timezone.utc).isoformat()
-    # list_files is the extension's own client for the catalogue
-    async for file in list_files(catalogue.url, feeder_args.dataset, since=since):
+    # list_files is the extension's own client for the catalog
+    async for file in list_files(catalog.url, feeder_args.dataset, since=since):
         yield FeederInput(lfn=file.lfn, lfn_size=file.size)
     # The next run only asks for files registered after this one started
     yield SetFeederState(state={"since": started})
@@ -203,7 +203,7 @@ async def catalogue_feeder(
 `INJECTED` is a placeholder object, nothing more. It exists because of how the contract is checked:
 
 - The `Feeder` and `Packer` Protocols list only the arguments parameter and the core parameters, and a function matches a Protocol only if it can be called with exactly those arguments. Every extra parameter therefore needs a default. Without one, mypy reports that the plugin does not match its contract, and `load_plugin()` refuses to load it.
-- An ordinary default such as `None` would also satisfy that rule, but the annotation would become `CatalogueSettings | None` and the plugin would have to handle a dependency that is missing. `INJECTED` is typed `Any`, so mypy accepts it as the default of a parameter of any type, and the annotation stays exactly the class the plugin needs.
+- An ordinary default such as `None` would also satisfy that rule, but the annotation would become `CatalogSettings | None` and the plugin would have to handle a dependency that is missing. `INJECTED` is typed `Any`, so mypy accepts it as the default of a parameter of any type, and the annotation stays exactly the class the plugin needs.
 - The marker tells the core which parameters to fill. The task that runs the plugin hands each parameter whose default is `INJECTED` to the dependency injection DiracX tasks already use, and passes what it resolves by name.
 
 #### What can be injected
@@ -224,18 +224,18 @@ An injected database is for reading what the plugin needs, such as an experiment
 
 #### Rules for injected parameters
 
-- Make it keyword-only (after the `*`) and annotate it with one of the injectable types above, not `CatalogueSettings | None`.
+- Make it keyword-only (after the `*`) and annotate it with one of the injectable types above, not `CatalogSettings | None`.
 - Use `INJECTED` only for what the installation provides. A value that differs between transformations belongs in the arguments model, and an optional extra parameter the core knows nothing about takes an ordinary default.
 - In tests, pass the dependency yourself. The marker is only a default, so a value you pass replaces it:
 
 ```python
 proposals = [
     proposal
-    async for proposal in catalogue_feeder(
-        feeder_args=CatalogueFeederArgs(dataset="/Sim/2026"),
+    async for proposal in catalog_feeder(
+        feeder_args=CatalogFeederArgs(dataset="/Sim/2026"),
         feeder_state={},
         scouting=False,
-        catalogue=CatalogueSettings(url="https://catalogue.example.org"),
+        catalog=CatalogSettings(url="https://catalog.example.org"),
     )
 ]
 ```
@@ -248,7 +248,7 @@ Add the function to the entry-point group of its kind in your package's `pyproje
 
 ```toml
 [project.entry-points."diracx.transformation.feeders"]
-Catalogue = "gubbins.logic.transformations.feeders:catalogue_feeder"
+Catalog = "gubbins.logic.transformations.feeders:catalog_feeder"
 
 [project.entry-points."diracx.transformation.packers"]
 FixedSize = "diracx.logic.transformations.packers:fixed_size_packer"
