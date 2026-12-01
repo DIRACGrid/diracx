@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.8.0](https://github.com/DIRACGrid/diracx/compare/v0.7.0...v0.8.0) (2026-12-01)
+
+
+### Features
+
+* **core:** canonical identity of CWL processes ([#1114](https://github.com/DIRACGrid/diracx/issues/1114)) ([728b4d2](https://github.com/DIRACGrid/diracx/commit/728b4d243ce6f4bde2f40d45d3e0f1758119e839))
+* **core:** feeder model ([266c1c2](https://github.com/DIRACGrid/diracx/commit/266c1c2c9fc353de172becc0dfa75be0f6f601a3))
+* **core:** feeder model proposal ([#1144](https://github.com/DIRACGrid/diracx/issues/1144)) ([266c1c2](https://github.com/DIRACGrid/diracx/commit/266c1c2c9fc353de172becc0dfa75be0f6f601a3))
+* **core:** feeder models proposal ([266c1c2](https://github.com/DIRACGrid/diracx/commit/266c1c2c9fc353de172becc0dfa75be0f6f601a3))
+* **core:** packer proposal models ([#1149](https://github.com/DIRACGrid/diracx/issues/1149)) ([8d19be1](https://github.com/DIRACGrid/diracx/commit/8d19be1ebf5b4d1b079bfc84eb70cdbaf59fce96))
+* **core:** provide hashing module for content-addressed and input objects ([#1154](https://github.com/DIRACGrid/diracx/issues/1154)) ([fd99234](https://github.com/DIRACGrid/diracx/commit/fd992340e7415486dec99e4efa3e11196bbe7141))
+* **core:** what DiracX accepts in a submitted CWL process ([#1116](https://github.com/DIRACGrid/diracx/issues/1116)) ([8b3a4f9](https://github.com/DIRACGrid/diracx/commit/8b3a4f9676b1fbd1cd7c47c70cbe4134e9a7f34d))
+* **db:** insert a workgraph and start it ([#1203](https://github.com/DIRACGrid/diracx/issues/1203)) ([59bc333](https://github.com/DIRACGrid/diracx/commit/59bc33379e5be7f16d2029fd876d478e8437a4ea))
+* **db:** remove get_feeder_columns and adopt get_transformation method ([1300314](https://github.com/DIRACGrid/diracx/commit/130031464df97990bf7f7723e8abc8e9b79706aa))
+* **db:** transformation feeder methods ([#1145](https://github.com/DIRACGrid/diracx/issues/1145)) ([1300314](https://github.com/DIRACGrid/diracx/commit/130031464df97990bf7f7723e8abc8e9b79706aa))
+* **db:** TransformationDB queries for packing ([#1150](https://github.com/DIRACGrid/diracx/issues/1150)) ([1f9fe4f](https://github.com/DIRACGrid/diracx/commit/1f9fe4f0c55ddc32a47134b278f1d0c1b46d88e1))
+* **gubbins:** add a Trivial packer, one parcel per input ([#1218](https://github.com/DIRACGrid/diracx/issues/1218)) ([48121f3](https://github.com/DIRACGrid/diracx/commit/48121f3a4c12f30f3bcd4924ad56063300366990))
+* **logic:** added FixedSize packer ([#1151](https://github.com/DIRACGrid/diracx/issues/1151)) ([80f37ba](https://github.com/DIRACGrid/diracx/commit/80f37badda454f183368b639ca9e6b175ea9adcd))
+* **logic:** compile and start a single-transformation workgraph ([#1204](https://github.com/DIRACGrid/diracx/issues/1204)) ([9a878db](https://github.com/DIRACGrid/diracx/commit/9a878db06a561e6c55018736e41c268ad1279d29))
+* **tasks:** replace the dummy job executor with a dummy compute backend ([3368c13](https://github.com/DIRACGrid/diracx/commit/3368c13adc36fa598d7461c57c3e97c1c22b834f))
+
+
+### Bug Fixes
+
+* add project.urls metadata to all packages ([#1215](https://github.com/DIRACGrid/diracx/issues/1215)) ([e2d7a67](https://github.com/DIRACGrid/diracx/commit/e2d7a678ce4d89407629ad2e48cecb66f0b32a6d))
+* **cli:** keep DIRAC's TransformationDB out of generate-helm-values ([#1251](https://github.com/DIRACGrid/diracx/issues/1251)) ([a103208](https://github.com/DIRACGrid/diracx/commit/a10320877c712d4e8f6b469f290ba28d55439415))
+* **core:** tighten packer model validation and add packer entry point group ([#1170](https://github.com/DIRACGrid/diracx/issues/1170)) ([5e0a5b9](https://github.com/DIRACGrid/diracx/commit/5e0a5b94935ddc3d83d2c5e02c42545c008c9891))
+* **deps:** update dependency fastapi to &gt;=0.151.0,&lt;0.152.0 ([#1127](https://github.com/DIRACGrid/diracx/issues/1127)) ([b4d2838](https://github.com/DIRACGrid/diracx/commit/b4d283880856cecaf87470515a5df499067cf41d))
+* **deps:** update dependency pymysql to &lt;1.2.4 ([#1094](https://github.com/DIRACGrid/diracx/issues/1094)) ([000b334](https://github.com/DIRACGrid/diracx/commit/000b334938ec01ac53d1b79b1ad1fcc34ee8f013))
+* make GubbinsJobDB.set_job_attributes update jobs again ([#1194](https://github.com/DIRACGrid/diracx/issues/1194)) ([fe97a81](https://github.com/DIRACGrid/diracx/commit/fe97a814586f70dbc11b20f99dcf998c494ebd0a))
+* **tasks:** add async_exit_stack protection to the worker ([#1105](https://github.com/DIRACGrid/diracx/issues/1105)) ([ec7d509](https://github.com/DIRACGrid/diracx/commit/ec7d50970d6af072f9a919ad1313acc25acab29a))
+
 ## [0.7.0](https://github.com/DIRACGrid/diracx/compare/v0.6.1...v0.7.0) (2026-10-27)
 
 
