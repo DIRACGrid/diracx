@@ -83,7 +83,7 @@ repos:
           - black==22.12.0
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor
 
@@ -95,6 +95,15 @@ repos:
         entry: "(?i)lollygag"
         language: pygrep
         files: ^diracx
+
+  - repo: local
+    hooks:
+      - id: diracx-env-example
+        name: Generate the diracx.env example
+        entry: python scripts/generate_release_env.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/generate_release_env\.py|diracx-[a-z]+/src/.*\.py|diracx-db/pyproject\.toml|docs/admin/how-to/install-without-kubernetes/diracx\.env\.example)$
 
   - repo: local
     hooks:

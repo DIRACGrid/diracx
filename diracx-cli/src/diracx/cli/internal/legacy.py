@@ -206,6 +206,14 @@ def _apply_fixes(raw):
                     raw["Registry"][vo]["Users"][subject].pop("CA", None)
 
 
+# DiracX SQL databases whose name clashes with a DIRAC database of a different
+# schema, mapped to the database name DiracX uses instead
+DIRACX_ONLY_SQL_DBS = {
+    "AuthDB": "DiracXAuthDB",
+    "TransformationDB": "DiracXTransformationDB",
+}
+
+
 @app.command()
 def generate_helm_values(
     public_cfg: Annotated[Path, Option(help="Path to the cfg file served by the CS")],
@@ -307,15 +315,14 @@ def generate_helm_values(
         db_config = all_db_configs.get(db_name, {})
 
         sql_dbs["dbs"][db_name] = {}
-        # There is a DIRAC AuthDB, but it is not the same
-        # as the DiracX one
-        if db_name == "AuthDB":
-            sql_dbs["dbs"]["AuthDB"] = {"internalName": "DiracXAuthDB"}
-
-        if "DBName" in db_config:
+        if db_name in DIRACX_ONLY_SQL_DBS:
+            # DIRAC has a database with the same name but a different schema,
+            # so the DiracX one must never take over DIRAC's database name
+            sql_dbs["dbs"][db_name]["internalName"] = DIRACX_ONLY_SQL_DBS[db_name]
+        elif "DBName" in db_config:
             indb_name = db_config["DBName"]
             if indb_name != db_name:
-                sql_dbs["dbs"]["internalName"] = indb_name
+                sql_dbs["dbs"][db_name]["internalName"] = indb_name
         if "User" in db_config:
             sql_dbs["dbs"][db_name]["user"] = db_config.get("User")
         if "Password" in db_config:
@@ -356,13 +363,11 @@ def generate_helm_values(
         db_config = all_db_configs.get(db_name, {})
 
         os_dbs["dbs"][db_name] = {}
-        # There is a DIRAC AuthDB, but it is not the same
-        # as the DiracX one
 
         if "DBName" in db_config:
             indb_name = db_config["DBName"]
             if indb_name != db_name:
-                os_dbs["dbs"]["internalName"] = indb_name
+                os_dbs["dbs"][db_name]["internalName"] = indb_name
         if "User" in db_config:
             os_dbs["dbs"][db_name]["user"] = db_config["User"]
         if "Password" in db_config:
@@ -419,6 +424,9 @@ def generate_helm_values(
     )
 
     diracx_settings["DIRACX_SERVICE_JOBS_ENABLED"] = "true"
+    # The transformations service needs DiracXTransformationDB, which DIRAC
+    # installations do not have: create it, then set this to "true"
+    diracx_settings["DIRACX_SERVICE_TRANSFORMATIONS_ENABLED"] = "false"
     diracx_settings["DIRACX_SANDBOX_STORE_AUTO_CREATE_BUCKET"] = "true"
     output_file.write_text(yaml.safe_dump(helm_values))
     typer.echo(

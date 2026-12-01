@@ -108,7 +108,7 @@ async def broker():
     server = fakeredis.FakeServer()
     b = RedisStreamBroker(
         url="redis://fake",
-        connection_class=fakeredis.aioredis.FakeConnection,
+        connection_class=fakeredis.aioredis.FakeAsyncRedisConnection,
         server=server,
     )
     await b.startup()
