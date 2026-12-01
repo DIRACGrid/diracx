@@ -68,6 +68,38 @@ A new release creates:
 - a [pypi release](https://pypi.org/project/diracx/)
 - new [docker images](https://github.com/DIRACGrid/diracx/)
 
+The release runs in this order. The packages and the images are built once, before the second release manager approves, and only those files and digests are published (see [If the publish fails](../how-to/make-a-release.md#if-the-publish-fails)).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Maintainer
+    actor RM1 as Release manager 1
+    actor RM2 as Release manager 2
+    participant GH as diracx CI
+    participant PyPI
+    participant GHCR as ghcr.io
+    participant Charts as diracx-charts
+
+    rect rgba(127, 127, 127, 0.12)
+        Note over M,GHCR: No package or image tag is public before step 8
+        M->>GH: merge the release PR
+        GH->>GH: release-please creates a draft release (no tag)
+        RM1->>GH: publish the draft: creates tag vX
+        par build once
+            GH->>GH: build wheels and sdists (diracx-dist artifact)
+        and
+            GH->>GHCR: build the 3 images, push by digest only, attest
+        end
+        GH-->>RM2: pypi environment waits for approval
+        RM2->>GH: approve (not the person who published)
+    end
+    GH->>PyPI: publish the diracx-dist files
+    GH->>GHCR: release-tags: services, tasks, then client :vX on those digests
+    Charts->>GHCR: Renovate sees client:vX
+    Charts->>Charts: chart bump PR, reviewed and merged, chart published
+```
+
 ### Force version number
 
 You can force a specific version number following the [doc](https://github.com/googleapis/release-please?tab=readme-ov-file#how-do-i-change-the-version-number)
