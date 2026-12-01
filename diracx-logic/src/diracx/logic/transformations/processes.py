@@ -7,8 +7,9 @@ entry and everything it runs as submitted, keyed by the entry's identity.
 Loading what a parcel runs is then a single read of that row, and the row is
 a document a stock CWL runner executes.
 
-The submitted document is validated (cwl-utils) before anything else reads
-it, so the checks after it only ever see CWL. See
+:func:`check_submission` checks a submitted document: it is validated
+(cwl-utils) before anything else reads it, so the checks after it only ever
+see CWL. Workgraph submission runs it on the whole document. See
 ``docs/dev/explanations/cwl-process-store.md``.
 """
 
@@ -45,6 +46,30 @@ class StoredProcess(NamedTuple):
     entry_id: str
 
 
+def check_submission(document: Any) -> None:
+    """Check a submitted document before anything is taken from it.
+
+    Validation comes first, so that the checks after it only ever read CWL.
+    A stored row is part of a checked document, so it needs no checking of
+    its own. Takes most of a second for a document at the policy's size
+    limit, so callers on the event loop run it in a thread.
+
+    Args:
+        document: The packed CWL document the client submitted.
+
+    Raises:
+        diracx.logic.transformations.validation.InvalidProcessError: If cwl-utils
+            rejects the document.
+        diracx.core.cwl.NotSelfContainedError: If the document needs
+            anything from outside itself.
+        diracx.core.cwl.PolicyViolationError: If it uses something DiracX does
+            not support.
+    """
+    validate_packed(document)
+    check_self_contained(document)
+    check_policy(document)
+
+
 async def store_process(
     db: TransformationDB, document: dict[str, Any], entry_id: str
 ) -> bytes:
@@ -69,12 +94,7 @@ async def store_process(
         KeyError: If the document has no such entry.
         ValueError: If it is not a CWL v1.2 document.
     """
-    # First, so that what follows only ever reads CWL. A row is part of the
-    # document, so it needs no validating of its own. In a thread, as it
-    # takes most of a second for a document at the policy's size limit.
-    await asyncio.to_thread(validate_packed, document)
-    check_self_contained(document)
-    check_policy(document)
+    await asyncio.to_thread(check_submission, document)
     process_id = entry_identity(document, entry_id)
     if await db.get_processes([process_id]):
         return process_id
