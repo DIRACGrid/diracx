@@ -56,11 +56,20 @@ Releases are managed by `ReleasePlease`, which runs in the deployment workflow w
 
 !!! info "Why a draft release?"
 
-    Only release managers may create tags, and no long-lived token is stored in the repository. A release manager publishes the draft: this creates the tag and triggers the jobs that publish to PyPI (through the `pypi` environment, approved by a second release manager) and to `ghcr.io`.
+    No release credential is stored anywhere: CI uses only its short-lived `GITHUB_TOKEN`, and PyPI trusted publishing. That token cannot create tags (only release managers may), so release-please creates a **draft** release, which has no tag. A release manager publishes the draft: this creates the tag and starts the jobs that publish to PyPI (through the `pypi` environment, approved by a second release manager) and to `ghcr.io`.
+
+    Letting CI create the tag would remove the draft step, but it needs a release credential stored in the repository or the organization, which is what this design avoids.
+
+    release-please finds the previous release by its tag. While the draft is not published, it would find none and build the next release pull request from the whole history, so the deployment workflow skips `ReleasePlease` until the draft is published. Publishing runs it again, and the next release pull request includes everything merged in between. **Never delete the draft**: release-please would stay skipped.
 
     Changes made with `GITHUB_TOKEN` trigger no workflows, so no CI runs on the release pull request. release-please updates that pull request after every merge to `main`, and each update removes its checks. To get checks, close and reopen it **right before merging**, then wait for them to pass.
 
-    While the draft is not published, the deployment workflow skips `ReleasePlease`.
+    What each safeguard prevents:
+
+    - **A second release manager approves `pypi`**, and cannot be the one who published the draft: no single person or stolen account can publish a release.
+    - **Only the `publish` job runs in the `pypi` environment**, the only one PyPI accepts uploads from: code run while building cannot publish.
+    - **Packages and images are built once**, before the approval, and only those files and image digests are published: a re-run cannot mix two builds in one version.
+    - **Releases and tags are immutable**, and a release image tag is never moved: everyone who installs version `X` gets the same files.
 
 A new release creates:
 
