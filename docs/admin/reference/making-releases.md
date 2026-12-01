@@ -60,7 +60,7 @@ Releases are managed by `ReleasePlease`, which runs in the deployment workflow w
 
     Letting CI create the tag would remove the draft step, but it needs a release credential stored in the repository or the organization, which is what this design avoids.
 
-    release-please finds the previous release by its tag. While the draft is not published, it would find none and build the next release pull request from the whole history, so the deployment workflow skips `ReleasePlease` until the draft is published. Publishing runs it again, and the next release pull request includes everything merged in between. **Never delete the draft**: release-please would stay skipped.
+    release-please finds the previous release by its tag. While the draft is not published, it would find none and build the next release pull request from the whole history, so the deployment workflow skips `ReleasePlease` until the draft is published. Publishing runs it again, and the next release pull request includes everything merged in between. To drop a draft without publishing it, delete it **and** revert its release commit (see [Postpone or skip a release](../how-to/make-a-release.md#postpone-or-skip-a-release)). Deleting the draft alone leaves the manifest on a version that has no release, so release-please would again build from the whole history.
 
     Changes made with `GITHUB_TOKEN` trigger no workflows, so no CI runs on the release pull request. release-please updates that pull request after every merge to `main`, and each update removes its checks. To get checks, close and reopen it **right before merging**, then wait for them to pass.
 

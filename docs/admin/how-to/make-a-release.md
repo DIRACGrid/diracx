@@ -21,7 +21,7 @@ Execute the following points in the presented order.
 
 4. As a release manager, publish the draft without changing its target commit.
 
-    Until it is published, `release-please` does not run on pushes to `main`: it cannot see a draft, finds no release for the new version and would build the release PR from the whole history. **Never delete the draft**, for the same reason.
+    Until it is published, `release-please` does not run on pushes to `main`: it cannot see a draft, finds no release for the new version and would build the release PR from the whole history. To stop the release, see [Postpone or skip a release](#postpone-or-skip-a-release): never delete the draft alone.
 
 5. Publishing creates the tag and starts a new [deployment action](https://github.com/DIRACGrid/diracx/actions/workflows/deployment.yml?query=event%3Arelease). Another release manager approves its `pypi` deployment; the packages then go to PyPI and the images to `ghcr.io`. If a job fails, see [If the publish fails](#if-the-publish-fails).
 
@@ -30,6 +30,26 @@ Execute the following points in the presented order.
 7. On the Monday after the release, the [vulnerability scan](https://github.com/DIRACGrid/diracx/actions/workflows/vulnerabilities.yml) (Trivy) scans the released images. The release manager who published looks at its [alerts](https://github.com/DIRACGrid/diracx/security/code-scanning?query=is%3Aopen+tool%3ATrivy) and opens an issue for each critical or high finding.
 
 At this stage, there is a new `diracx` and `diracx-chart` release.
+
+## Postpone or skip a release
+
+The draft is the last point where a release can be stopped: nothing is published and the tag does not exist yet.
+
+- **Postpone**: leave the draft as it is. `release-please` waits, merges to `main` continue, and the next release pull request appears once the draft is published.
+- **Skip** (for example, a bug found before publishing):
+    1. Delete the draft release.
+
+    2. Revert the `chore(main): release X` commit with a pull request. The revert puts `.release-please-manifest.json` and `CHANGELOG.md` back to the last published release. Title the pull request `chore: skip release X`: the title becomes the commit message on `main`.
+
+        ```bash
+        git switch -c skip-release-X upstream/main
+        git revert <sha of the chore(main): release X commit>
+        git push origin skip-release-X
+        ```
+
+    3. `release-please` then proposes version `X` again, with everything merged since the last published release. Reusing `X` is fine: it was never published.
+
+Do both steps 1 and 2. With the draft deleted but the commit not reverted, the manifest still names `X`, `release-please` finds no release for it and builds the next release pull request from the whole history.
 
 ## If the publish fails
 
