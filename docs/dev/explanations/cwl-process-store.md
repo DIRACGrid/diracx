@@ -34,7 +34,9 @@ and a recursive query at dispatch.
 ## Storing a process
 
 `diracx.logic.transformations.processes.store_process(db, document, entry_id)`
-takes the packed document the client submitted and one of its entries:
+takes the packed document the client submitted and one of its entries. Steps
+1 to 3 are `check_submission(document)`, which workgraph submission
+(`compile_workgraph`) also runs, once, on the whole document:
 
 1. **Validate** (`validate_packed`): cwl-utils loads every entry of the
     document against the CWL v1.2 schema, from the document already parsed

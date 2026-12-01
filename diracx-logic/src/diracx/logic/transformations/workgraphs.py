@@ -11,15 +11,16 @@ its transformation to ``Active``, which is when the feeder starts.
 The document is the one ``cwltool --pack`` makes: a ``$graph`` whose ``#main``
 entry is the workgraph, its step's ``run`` naming another entry (``#gauss``)
 or holding an inline body, and ``dirac:`` names written as full IRIs. It must
-pass :func:`~diracx.core.cwl.check_self_contained`, then the submission rules
-of :func:`~diracx.core.cwl.check_policy`. Two pieces of the process ingestion
-of DIRACGrid/diracx#1080 are not merged yet and have placeholders here:
-reading the ``dirac:`` hints (``split_dirac_hints``, #1120) and storing the
-process (``store_process``, #1118).
+pass :func:`~diracx.logic.transformations.processes.check_submission`: cwl-utils
+validation, then :func:`~diracx.core.cwl.check_self_contained`, then the
+submission rules of :func:`~diracx.core.cwl.check_policy`. Reading the
+``dirac:`` hints has a placeholder until ``split_dirac_hints``
+(DIRACGrid/diracx#1120) is merged.
 """
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import uuid
 from collections.abc import Mapping
@@ -31,8 +32,6 @@ from uuid_utils import UUID, uuid7
 
 from diracx.core.cwl import (
     NotSelfContainedError,
-    check_policy,
-    check_self_contained,
     entry_identity,
     format_reference,
     subgraph,
@@ -54,6 +53,8 @@ from diracx.core.models.transformation import (
 )
 from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.db import AnyUUID, NewTransformation
+
+from .processes import check_submission
 
 # The dirac: namespace; cwltool --pack writes its names as full IRIs
 DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
@@ -94,25 +95,22 @@ class CompiledWorkgraph:
     requirements_templates: dict[bytes, dict[str, Any]] = field(default_factory=dict)
 
 
-def ingest_process(
+def _process(
     document: dict[str, Any], run: str | dict[str, Any]
 ) -> tuple[bytes, dict[str, Any]]:
     """Return the identity a step's process is stored under, and what is stored.
 
-    Placeholder for ``store_process`` (DIRACGrid/diracx#1118), which also
-    validates the process with ``cwl-utils`` before storing it; the document
-    has already passed ``check_policy``. The identity and the stored document are
-    already those of DIRACGrid/diracx#1114: what is stored is the document the
-    step runs, which a runner can start.
+    What is stored is the document the step runs, which a runner can start,
+    as ``store_process`` stores it (``cwl-process-store.md``).
 
     Args:
-        document: The packed workgraph document; it is self-contained.
+        document: The packed workgraph document, already through
+            ``check_submission``.
         run: The step's ``run``: a ``$graph`` entry id, or an inline body.
 
     Returns:
         The identity of the process, and the document to store under it.
     """
-    # TODO(#1118): replace with store_process
     if isinstance(run, str):
         return entry_identity(document, run), subgraph(document, run)
     # An inline body is its own document; its identity is the same as inside
@@ -147,7 +145,8 @@ async def submit_workgraph(
     Raises:
         InvalidWorkgraphError: If the document is not a valid workgraph.
     """
-    compiled = compile_workgraph(document)
+    # In a thread: validation takes most of a second at the policy's size limit
+    compiled = await asyncio.to_thread(compile_workgraph, document)
     await transformation_db.insert_processes(compiled.processes)
     await transformation_db.insert_requirements(compiled.requirements_templates)
     await transformation_db.insert_workgraph(
@@ -336,9 +335,8 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
         raise InvalidWorkgraphError(["the document must be a JSON object"])
     document = dict(document)
     try:
-        check_self_contained(document)
-        # PolicyViolationError is a ValueError
-        check_policy(document)
+        check_submission(document)
+    # InvalidProcessError and PolicyViolationError are ValueErrors
     except (NotSelfContainedError, ValueError) as exc:
         raise InvalidWorkgraphError([str(exc)]) from exc
 
@@ -444,7 +442,7 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
     assert wg_hint is not None and hint is not None and run is not None
 
     try:
-        process_id, process = ingest_process(
+        process_id, process = _process(
             document, run if isinstance(run, str) else dict(run)
         )
     except ValueError as exc:
