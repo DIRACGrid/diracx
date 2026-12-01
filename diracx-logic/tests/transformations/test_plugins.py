@@ -34,7 +34,7 @@ class GroupArgs(PluginArgs):
     group_size: PositiveInt = 1
 
 
-class CatalogueSettings:
+class CatalogSettings:
     """Stands in for a settings class an installation provides."""
 
 
@@ -43,7 +43,7 @@ async def feeder_with_injected(
     feeder_args: CountArgs,
     feeder_state,
     scouting: bool,
-    catalogue: CatalogueSettings = INJECTED,
+    catalog: CatalogSettings = INJECTED,
 ):
     yield NoMoreFeederInputs()
 
@@ -226,8 +226,8 @@ def test_load_accepts_extra_optional_param(register):
 def test_load_rejects_injected_param_until_supported(register):
     """The tasks running plugins do not resolve INJECTED parameters yet."""
     register(feeder_with_injected)
-    with pytest.raises(ConfigurationError, match="catalogue, which are not supported"):
-        load_plugin(FEEDER_KIND, "Catalogue")
+    with pytest.raises(ConfigurationError, match="catalog, which are not supported"):
+        load_plugin(FEEDER_KIND, "Catalog")
 
 
 def test_load_rejects_unresolvable_annotation(register):

@@ -64,7 +64,7 @@ class Feeder(Protocol[ArgsT_contra]):
 
     Feeders are written as ``async def`` functions that ``yield``. Calling one
     runs none of its code: it returns an async iterator, and the feeder runs,
-    awaiting any I/O such as catalogue queries, as the core iterates over it.
+    awaiting any I/O such as catalog queries, as the core iterates over it.
     The Protocol therefore uses a plain ``def`` returning ``AsyncIterator``; an
     ``async def`` here would describe a coroutine to await first.
     """
