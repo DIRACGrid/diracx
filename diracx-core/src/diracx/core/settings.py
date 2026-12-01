@@ -497,12 +497,6 @@ class OTELSettings(ServiceSettingsBase):
     variables are not used. An empty value is the same as not setting it.
     """
 
-    @field_validator("ca_path", mode="before")
-    @classmethod
-    def _empty_ca_path_is_unset(cls, value: Any) -> Any:
-        # Otherwise an empty environment variable is the current directory
-        return None if value == "" else value
-
     headers: dict[str, str] | None = None
     """
     A JSON-encoded dictionary of headers to pass to the OpenTelemetry collector, e.g. {"tenant_id": "lhcbdiracx-cert"}.

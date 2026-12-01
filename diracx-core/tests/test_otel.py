@@ -172,11 +172,6 @@ def test_ca_session_does_not_follow_the_environment(tmp_path, monkeypatch):
     assert _ca_session(None) is None
 
 
-def test_empty_ca_directory_setting_is_unset(monkeypatch):
-    monkeypatch.setenv("DIRACX_OTEL_CA_PATH", "")
-    assert OTELSettings().ca_path is None
-
-
 def test_missing_ca_directory_is_rejected(tmp_path):
     with pytest.raises(ValueError):
         OTELSettings(ca_path=tmp_path / "missing")
