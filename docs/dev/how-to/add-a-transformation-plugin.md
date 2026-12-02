@@ -102,6 +102,8 @@ async def seed_feeder(
 
 Keep branching on `scouting` minimal, so that what runs during scouting stays representative of what runs afterwards.
 
+DiracX ships a simpler feeder of this kind, `Integer`, in `diracx-logic/src/diracx/logic/transformations/feeders/integer.py`: it issues seeds up to `max_count` and ignores `scouting`.
+
 ### Write a packer
 
 A packer is offered the transformation's claimed `Unassigned` inputs as an async iterator of `PackerInput`, and yields:
@@ -244,7 +246,7 @@ proposals = [
 
 Plugins shipped with DiracX live in `diracx-logic/src/diracx/logic/transformations/feeders/` and `packers/`, and are registered in `diracx-logic/pyproject.toml`. An extension's plugins live in its own logic package, such as `gubbins-logic`, and are registered in that package's `pyproject.toml`.
 
-Add the function to the entry-point group of its kind in your package's `pyproject.toml`. The entry-point name is what a transformation stores in its `Feeder` or `Packer` column:
+Add the function to the entry-point group of its kind in your package's `pyproject.toml`:
 
 ```toml
 [project.entry-points."diracx.transformation.feeders"]
@@ -253,6 +255,26 @@ Catalog = "gubbins.logic.transformations.feeders:catalog_feeder"
 [project.entry-points."diracx.transformation.packers"]
 FixedSize = "diracx.logic.transformations.packers:fixed_size_packer"
 ```
+
+The entry-point name is how workgraph authors choose the plugin, in the `dirac:Feeder` hint of a workflow input and the `dirac:Transformation` hint of a step:
+
+```yaml
+inputs:
+  events:
+    dirac:Feeder:
+      name: Integer
+      args: {max_count: 1000}
+steps:
+  MCSimulation:
+    hints:
+      dirac:Transformation:
+        packer: {name: FixedSize, args: {group_size: 10}}
+```
+
+Submission copies the name into the transformation's `Feeder` or `Packer` column, and the task that runs the plugin loads it by that name. So:
+
+- Name the plugin after what it does, without its kind: `Integer` and `FixedSize`, not `IntegerFeeder`, since the hint already says which kind it is.
+- Treat the name as permanent once released. Stored transformations and existing workgraph documents refer to it, so renaming a plugin means keeping its old name registered as well.
 
 If an extension registers a name that DiracX also registers, the extension's plugin wins.
 

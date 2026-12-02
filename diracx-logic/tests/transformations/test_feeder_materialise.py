@@ -56,7 +56,7 @@ async def transformation_id(transformation_db: TransformationDB) -> UUID:
                 type="MCSimulation",
                 kind=TransformationKind.COMPUTE,
                 status=TransformationStatus.ACTIVE,
-                feeder="IntegerFeeder",
+                feeder="Integer",
                 feeder_args={"max_count": 10},
                 feeder_state={"next_seed": 0},
                 feeder_enabled=True,
