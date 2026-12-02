@@ -2,23 +2,30 @@
 
 CWL is written as YAML files, but services only receive JSON: the CLI packs
 the files with cwltool into one document, a ``$graph`` with one entry per
-file, and takes DiracX's own ``dirac:`` hints out of it, since they say how
-DiracX schedules the work rather than what runs. The services compute the
-identity of what is left (``diracx.core.cwl``), so every client must pack with
-cwltool for the same files to get the same identities.
+file, and submits it with DiracX's own ``dirac:`` hints beside it. The
+services compute the identity of the document (``diracx.core.cwl``), so every
+client must pack with cwltool for the same files to get the same identities.
+
+The hints are taken out of each file before cwltool reads it: cwltool would
+otherwise resolve keys inside them (``type``, ``source``, ``name``,
+``location``...) as CWL references and rewrite them. Each is replaced by a
+marker, which cwltool leaves alone, so that the packed document says which
+object held it.
 """
 
 from __future__ import annotations
 
-__all__ = ["DIRAC_NAMESPACE", "PackedSubmission", "pack"]
+__all__ = ["pack"]
 
 import contextlib
+import io
+import itertools
 import json
 import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 from urllib.parse import urlsplit
 
 from cwltool.context import LoadingContext
@@ -26,40 +33,33 @@ from cwltool.load_tool import fetch_document, resolve_and_validate_document
 from cwltool.pack import pack as cwltool_pack
 from schema_salad.exceptions import ValidationException
 from schema_salad.fetcher import DefaultFetcher
-from schema_salad.utils import json_dumps
+from schema_salad.utils import json_dumps, yaml_no_ts
 
-from diracx.core.cwl import check_self_contained
-
-# cwltool --pack writes the dirac: prefix expanded
-DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
+from diracx.core.cwl import DIRAC_NAMESPACE, DiracHints, check_self_contained
 
 # cwltool names the file a stdout or stderr shorthand captures by a SHA-1 of
 # the loaded document, which holds absolute paths
 GENERATED_STREAM_NAME = re.compile(r"[0-9a-f]{40}")
 
+# Where a dirac: hint or field was, while cwltool packs: a hint keeps its
+# class and holds the token under this key; a field's value is the token
+MARKER_KEY = f"{DIRAC_NAMESPACE}marker"
 
-class PackedSubmission(NamedTuple):
-    """CWL files packed for submission.
-
-    Attributes:
-        document: The packed CWL document, without ``dirac:`` hints.
-        hints: The ``dirac:`` hints and fields taken out of it, by the id of
-            the object that held them and then by class or field name, e.g.
-            ``{"#main/MCMerge": {"Transformation": {...}}}``.
-    """
-
-    document: dict[str, Any]
-    hints: dict[str, dict[str, Any]]
+# What each token stands for: the bare name and the body as written
+Taken = dict[str, tuple[str, Any]]
 
 
-def pack(path: Path) -> PackedSubmission:
+def pack(path: Path) -> tuple[dict[str, Any], DiracHints]:
     """Pack a CWL file, and the files it runs, for submission.
 
     Args:
         path: The CWL file to submit, e.g. a workgraph.
 
     Returns:
-        The packed document and the ``dirac:`` hints taken out of it.
+        The packed document, without ``dirac:`` hints or fields, and those
+        hints and fields as written, by the packed id of the object that held
+        them (an inline ``run`` process is ``<step id>/run``) and then by
+        bare name.
 
     Raises:
         schema_salad.exceptions.ValidationException: If cwltool cannot load
@@ -67,18 +67,36 @@ def pack(path: Path) -> PackedSubmission:
         diracx.core.cwl.NotSelfContainedError: If the packed document still
             needs something from outside itself, such as a ``File`` given by
             path.
+        ValueError: If an object has the same ``dirac:`` hint or field
+            twice, or one is on an object without an id.
     """
-    document = _cwltool_pack(Path(path))
+    taken: Taken = {}
+    try:
+        document = _cwltool_pack(Path(path), taken)
+    except ValidationException:
+        # Raise cwltool's own error on the files as written, so that it
+        # points to where the problem is in them
+        _cwltool_pack(Path(path), None)
+        raise
+    hints = _collect_hints(document, taken)
     _name_captured_streams(document)
-    hints = _take_dirac_hints(document)
     check_self_contained(document)
-    return PackedSubmission(document, hints)
+    return document, hints
 
 
-def _cwltool_pack(path: Path) -> dict[str, Any]:
-    """``cwltool --pack``, reading only local files."""
+def _cwltool_pack(path: Path, taken: Taken | None) -> dict[str, Any]:
+    """``cwltool --pack``, reading only local files.
+
+    With ``taken``, the ``dirac:`` items are taken out of the files first.
+    """
+    texts: dict[str, str] = {}
+    tokens = (f"dirac-hint:{n}" for n in itertools.count())
+
+    def fetcher(cache: Any, session: Any) -> _LocalOnly:
+        return _LocalOnly(cache, session, texts, taken, tokens)
+
     loading_context = LoadingContext(
-        {"do_update": False, "fetcher_constructor": _LocalOnly}
+        {"do_update": False, "fetcher_constructor": fetcher}
     )
     with _quiet("cwltool", "salad"):
         loading_context, document, uri = fetch_document(
@@ -95,12 +113,32 @@ def _cwltool_pack(path: Path) -> dict[str, Any]:
 
 
 class _LocalOnly(DefaultFetcher):
-    """A fetcher that refuses anything but local files."""
+    """A fetcher that refuses anything but local files.
+
+    It also takes the ``dirac:`` items out of each file it reads, once per
+    file, recording them in ``taken``.
+    """
+
+    def __init__(
+        self,
+        cache: Any,
+        session: Any,
+        texts: dict[str, str],
+        taken: Taken | None,
+        tokens: Iterator[str],
+    ) -> None:
+        super().__init__(cache, session)
+        self.texts, self.taken, self.tokens = texts, taken, tokens
 
     def fetch_text(self, url: str, content_types: list[str] | None = None) -> str:
         if urlsplit(url).scheme != "file":
             raise ValidationException(f"Refusing to fetch {url}: use a local file")
-        return super().fetch_text(url, content_types)
+        if url not in self.texts:
+            text = super().fetch_text(url, content_types)
+            if self.taken is not None:
+                text = _take_dirac_items(text, self.taken, self.tokens)
+            self.texts[url] = text
+        return self.texts[url]
 
     def check_exists(self, url: str) -> bool:
         if urlsplit(url).scheme not in ("", "file"):
@@ -122,6 +160,134 @@ def _quiet(*names: str) -> Iterator[None]:
             logger.setLevel(level)
 
 
+def _take_dirac_items(text: str, taken: Taken, tokens: Iterator[str]) -> str:
+    """Replace every ``dirac:`` hint and field of a CWL file by a marker.
+
+    The rest of the file is dumped as it was read, so cwltool reads it the
+    same. A text that is not a YAML mapping, such as a script read for
+    ``$include`` or a file cwltool will refuse, is returned unchanged.
+    """
+    yaml = yaml_no_ts()
+    try:
+        data = yaml.load(text)
+    except Exception:
+        return text
+    if not isinstance(data, dict):
+        return text
+    namespaces = data.get("$namespaces")
+    prefixes = [
+        f"{prefix}:"
+        for prefix, iri in (namespaces.items() if isinstance(namespaces, dict) else ())
+        if iri == DIRAC_NAMESPACE
+    ]
+
+    def name(term: Any) -> str | None:
+        if not isinstance(term, str):
+            return None
+        for prefix in (DIRAC_NAMESPACE, *prefixes):
+            if term.startswith(prefix):
+                return term.removeprefix(prefix)
+        return None
+
+    def take(dirac_name: str, body: Any) -> str:
+        token = next(tokens)
+        # As plain JSON, not ruamel's types
+        taken[token] = (dirac_name, json.loads(json.dumps(body)))
+        return token
+
+    def walk(value: Any) -> None:
+        if isinstance(value, list):
+            for item in value:
+                walk(item)
+            return
+        if not isinstance(value, dict):
+            return
+        hints = value.get("hints")
+        if isinstance(hints, list):
+            for i, hint in enumerate(hints):
+                if isinstance(hint, dict) and (n := name(hint.get("class"))):
+                    body = {k: v for k, v in hint.items() if k != "class"}
+                    hints[i] = {"class": hint["class"], MARKER_KEY: take(n, body)}
+                else:
+                    walk(hint)
+        elif isinstance(hints, dict):
+            for cls, body in hints.items():
+                if n := name(cls):
+                    hints[cls] = {MARKER_KEY: take(n, body)}
+                else:
+                    walk(body)
+        for key in list(value):
+            if key == "hints":
+                continue
+            if n := name(key):
+                value[key] = take(n, value[key])
+            else:
+                walk(value[key])
+
+    before = len(taken)
+    walk(data)
+    if len(taken) == before:
+        return text
+    out = io.StringIO()
+    yaml.dump(data, out)
+    return out.getvalue()
+
+
+def _collect_hints(document: dict[str, Any], taken: Taken) -> DiracHints:
+    """Take the markers out of a packed document, keyed by the id of their owner."""
+    hints: DiracHints = {}
+
+    def add(owner: str | None, token: str) -> None:
+        dirac_name, body = taken.pop(token)
+        if owner is None:
+            raise ValueError(f"dirac:{dirac_name} is on an object without an id")
+        found = hints.setdefault(owner, {})
+        if dirac_name in found:
+            raise ValueError(f"{owner} has dirac:{dirac_name} more than once")
+        found[dirac_name] = body
+
+    def walk(value: Any, implied_id: str | None) -> None:
+        if isinstance(value, list):
+            for item in value:
+                walk(item, None)
+            return
+        if not isinstance(value, dict):
+            return
+        # cwltool gives an inline run process no id, but scopes its
+        # parameters under <step id>/run
+        owner = value.get("id", implied_id)
+        markers = value.get("hints")
+        if isinstance(markers, list):
+            kept = []
+            for hint in markers:
+                if isinstance(hint, dict) and MARKER_KEY in hint:
+                    add(owner, hint[MARKER_KEY])
+                else:
+                    kept.append(hint)
+            if kept:
+                value["hints"] = kept
+            elif markers:
+                del value["hints"]
+        for key in list(value):
+            item = value[key]
+            if (
+                key.startswith(DIRAC_NAMESPACE)
+                and isinstance(item, str)
+                and item in taken
+            ):
+                add(owner, value.pop(key))
+            elif key == "run" and "id" in value:
+                walk(item, f"{value['id']}/run")
+            else:
+                walk(item, None)
+
+    walk(document, None)
+    if taken:
+        lost = ", ".join(sorted(f"dirac:{name}" for name, _ in taken.values()))
+        raise ValueError(f"cwltool did not keep where {lost} was")
+    return hints
+
+
 def _name_captured_streams(document: dict[str, Any]) -> None:
     """Replace the names cwltool makes up for captured streams with fixed ones.
 
@@ -141,54 +307,6 @@ def _name_captured_streams(document: dict[str, Any]) -> None:
             binding = output.get("outputBinding") or {}
             if binding.get("glob") in renames:
                 binding["glob"] = renames[binding["glob"]]
-
-
-def _take_dirac_hints(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Remove ``dirac:`` hints and fields from a packed document, and return them."""
-    taken: dict[str, dict[str, Any]] = {}
-    for owner in _objects(document):
-        owner_id = str(owner.get("id", "#main"))
-        found = {}
-        if isinstance(owner.get("hints"), list):
-            kept = []
-            for hint in owner["hints"]:
-                cls = str(hint.get("class", ""))
-                if cls.startswith(DIRAC_NAMESPACE):
-                    body = {k: v for k, v in hint.items() if k != "class"}
-                    found[cls.removeprefix(DIRAC_NAMESPACE)] = body
-                else:
-                    kept.append(hint)
-            if kept:
-                owner["hints"] = kept
-            else:
-                del owner["hints"]
-        for key in [k for k in owner if str(k).startswith(DIRAC_NAMESPACE)]:
-            found[key.removeprefix(DIRAC_NAMESPACE)] = owner.pop(key)
-        if found:
-            taken[owner_id] = _unscope(found, owner_id)
-    return taken
-
-
-def _unscope(value: Any, scope: str) -> Any:
-    """Undo pack writing a hint's ``id`` and ``name`` fields as ids in their scope.
-
-    Pack resolves them as identifiers, so ``PerInput`` in step
-    ``#main/MCSimulation`` comes out as ``#main/MCSimulation/PerInput``, and
-    an ``id`` opens a scope for the names under it.
-    """
-    if isinstance(value, list):
-        return [_unscope(v, scope) for v in value]
-    if not isinstance(value, dict):
-        return value
-    own = value.get("id")
-    inner = own if isinstance(own, str) and own.startswith(f"{scope}/") else scope
-    result = {}
-    for key, item in value.items():
-        if key in ("id", "name") and isinstance(item, str):
-            result[key] = item.removeprefix(f"{scope if key == 'id' else inner}/")
-        else:
-            result[key] = _unscope(item, inner)
-    return result
 
 
 def _objects(value: Any) -> Iterator[dict[str, Any]]:

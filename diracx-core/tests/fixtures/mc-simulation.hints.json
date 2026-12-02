@@ -1,0 +1,79 @@
+{
+  "#main": {
+    "Workgraph": {
+      "schema_version": "1.0",
+      "type": "MCSimulation",
+      "target": {
+        "output": "datasets",
+        "files": 20
+      },
+      "output_sandbox": [
+        "prodConf_*.json",
+        "summary*.xml",
+        "prmon*",
+        "*.log"
+      ]
+    }
+  },
+  "#main/events": {
+    "Feeder": {
+      "name": "Seeds",
+      "args": {
+        "target_events": 600000,
+        "events_per_seed": 1000,
+        "batch": 60000,
+        "max_in_flight": 300000
+      }
+    }
+  },
+  "#main/MCMerge": {
+    "Transformation": {
+      "packer": {
+        "name": "ByGroupSizeRun",
+        "args": {
+          "group_size": 4,
+          "keep_storage_together": true
+        }
+      },
+      "actions": {
+        "Finalizing": [
+          {
+            "action": "NoInputProcessedTwice"
+          }
+        ]
+      }
+    }
+  },
+  "#main/MCReconstruction": {
+    "Transformation": {
+      "packer": {
+        "name": "ByGroupSizeRun",
+        "args": {
+          "group_size": 3,
+          "keep_storage_together": true
+        }
+      },
+      "actions": {
+        "Finalizing": [
+          {
+            "action": "NoInputProcessedTwice"
+          }
+        ]
+      }
+    }
+  },
+  "#main/MCSimulation": {
+    "Transformation": {
+      "packer": {
+        "name": "PerInput"
+      },
+      "actions": {
+        "Finalizing": [
+          {
+            "action": "NoInputProcessedTwice"
+          }
+        ]
+      }
+    }
+  }
+}
