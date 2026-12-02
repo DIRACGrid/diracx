@@ -19,10 +19,13 @@ in.
     `SoftwareRequirement` and `WorkReuse`, are not: a backend cannot be relied
     on to update inputs in place, install software on the worker node or
     reuse earlier results.
-- **Hints only from CWL v1.2 and DiracX's own `dirac:` classes.** A runner
-    may ignore a hint, but cwltool fetches the IRI of a class it does not know.
-- **`dirac:` classes only as hints**, so that a runner which does not know
-    them can still run the document (DX-ADR-007).
+- **Hints only from CWL v1.2.** A runner may ignore a hint, but cwltool
+    fetches the IRI of a class it does not know.
+- **No `dirac:` hint or field in the document.** DiracX's own hints are
+    submitted beside it, keyed by the id of the object that held them in the
+    CWL files: cwltool's pack would resolve keys inside them (`type`,
+    `source`, `name`, `location`...) as CWL references and rewrite them. The
+    DiracX CLI takes them out of the files before packing.
 - **No `DockerRequirement` with `dockerFile`, `dockerImport` or
     `dockerLoad`**, in requirements or hints: they build an image or fetch
     one from a URL on the worker node, which Apptainer cannot do there.
