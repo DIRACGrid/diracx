@@ -5,11 +5,15 @@ from __future__ import annotations
 __all__ = [
     "FEEDER_KIND",
     "PACKER_KIND",
+    "CompiledWorkgraph",
     "FixedSizePackerArgs",
     "PluginKind",
+    "compile_workgraph",
     "fixed_size_packer",
     "load_plugin",
     "set_parcel_status",
+    "start_workgraph",
+    "submit_workgraph",
     "validate_plugin_args",
 ]
 
@@ -21,4 +25,10 @@ from .plugins import (
     PluginKind,
     load_plugin,
     validate_plugin_args,
+)
+from .workgraphs import (
+    CompiledWorkgraph,
+    compile_workgraph,
+    start_workgraph,
+    submit_workgraph,
 )

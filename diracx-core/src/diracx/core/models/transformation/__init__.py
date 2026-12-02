@@ -16,6 +16,7 @@ __all__ = [
     "DataParcel",
     "DelayInput",
     "Feeder",
+    "FeederHint",
     "FeederInput",
     "FeederProposal",
     "InputStatus",
@@ -68,3 +69,10 @@ from .packer import (
     StorageDelta,
 )
 from .plugins import INJECTED, PluginArgs
+from .workgraph import (
+    FeederHint,
+    PackerSpec,
+    TransformationHint,
+    WorkgraphHint,
+    WorkgraphSubmissionResult,
+)
