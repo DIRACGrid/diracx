@@ -39,7 +39,6 @@ site_status = "diracx.logic.resource_status.source:SiteStatusSource"
 
 [project.entry-points."diracx.transformation.packers"]
 FixedSize = "diracx.logic.transformations.packers:fixed_size_packer"
-[project.entry-points."diracx.transformations.feeders"]
 [project.entry-points."diracx.transformation.feeders"]
 IntegerFeeder = "diracx.logic.transformations.feeders.integer:integer_feeder"
 
