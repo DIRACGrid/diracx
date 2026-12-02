@@ -154,12 +154,23 @@ def create_app_inner(
     available_sql_db_classes: set[type[BaseSQLDB]] = set()
     sql_db_instances: dict[type[BaseSQLDB], BaseSQLDB] = {}
 
+    # Reuse the shared FactorySettings instance for the DB pool parameters
+    factory_settings = next(
+        (s for s in all_service_settings if isinstance(s, FactorySettings)),
+        FactorySettings(),
+    )
+
     for db_name, db_url in database_urls.items():
         try:
             sql_db_classes = BaseSQLDB.available_implementations(db_name)
 
             # The first DB is the highest priority one
-            sql_db = sql_db_classes[0](db_url=db_url)
+            sql_db = sql_db_classes[0](
+                db_url=db_url,
+                pool_size=factory_settings.sql_db_pool_size,
+                max_overflow=factory_settings.sql_db_max_overflow,
+                pool_timeout=factory_settings.sql_db_pool_timeout,
+            )
 
             app.lifetime_functions.append(sql_db.engine_context)
             # Add overrides for all the DB classes, including those from extensions

@@ -100,9 +100,15 @@ async def cleanup_authdb(args):
 
     settings = AuthSettings()
 
-    db_url = FactorySettings().sql_dbs["AuthDB"]
+    factory_settings = FactorySettings()
+    db_url = factory_settings.sql_dbs["AuthDB"]
 
-    db = AuthDB(db_url)
+    db = AuthDB(
+        db_url,
+        pool_size=factory_settings.sql_db_pool_size,
+        max_overflow=factory_settings.sql_db_max_overflow,
+        pool_timeout=factory_settings.sql_db_pool_timeout,
+    )
     async with db.engine_context():
         async with db:
             await cleanup_expired_data(db, settings)

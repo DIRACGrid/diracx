@@ -39,11 +39,18 @@ def parse_args():
 async def init_sql():
     """Initialize schemas for all registered SQL databases."""
     logger.info("Initialising SQL databases")
+    from diracx.core.settings import FactorySettings
     from diracx.db.sql.utils import BaseSQLDB
 
+    factory_settings = FactorySettings()
     for db_name, db_url in BaseSQLDB.available_urls().items():
         logger.info("Initialising %s", db_name)
-        db = BaseSQLDB.available_implementations(db_name)[0](db_url)
+        db = BaseSQLDB.available_implementations(db_name)[0](
+            db_url,
+            pool_size=factory_settings.sql_db_pool_size,
+            max_overflow=factory_settings.sql_db_max_overflow,
+            pool_timeout=factory_settings.sql_db_pool_timeout,
+        )
         async with db.engine_context():
             async with db.engine.begin() as conn:
                 # set PRAGMA foreign_keys=ON if sqlite

@@ -331,7 +331,12 @@ async def setup_dependency_overrides(
         # --- SQL databases ---
         for db_name, db_url in BaseSQLDB.available_urls().items():
             sql_db_classes = BaseSQLDB.available_implementations(db_name)
-            sql_db = sql_db_classes[0](db_url=db_url)
+            sql_db = sql_db_classes[0](
+                db_url=db_url,
+                pool_size=factory_settings.sql_db_pool_size,
+                max_overflow=factory_settings.sql_db_max_overflow,
+                pool_timeout=factory_settings.sql_db_pool_timeout,
+            )
             await stack.enter_async_context(sql_db.engine_context())
             for sql_db_class in sql_db_classes:
                 overrides[sql_db_class.transaction] = partial(_db_context, sql_db)
