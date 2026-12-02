@@ -415,6 +415,16 @@ async def test_get_processes_returns_only_what_is_stored(
     assert found == {a: {"class": "Workflow", "steps": []}}
 
 
+async def test_get_processes_across_chunks(
+    transformation_db: TransformationDB, small_chunks
+):
+    stored = {bytes([i]) * 32: {"class": "Workflow", "label": str(i)} for i in range(5)}
+    async with transformation_db as db:
+        await db.insert_processes(stored)
+        found = await db.get_processes([*stored, b"z" * 32, next(iter(stored))])
+    assert found == stored
+
+
 async def test_stored_processes_re_hash_to_their_identity(
     transformation_db: TransformationDB,
 ):
