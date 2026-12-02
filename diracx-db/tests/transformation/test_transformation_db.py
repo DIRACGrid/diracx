@@ -516,6 +516,28 @@ async def test_a_process_too_deep_for_the_database_is_refused_not_lost(
             assert await db.get_processes([key]) == {key: _nested(depth)}
 
 
+async def test_a_requirement_set_the_database_refuses_is_not_lost(
+    transformation_db: TransformationDB, request
+):
+    # MariaDB refuses JSON from 32 levels deep; INSERT IGNORE dropped the row
+    refused = request.node.callspec.params["sql_db_url"] == "mariadb"
+    key = b"\x02" * 32
+    if refused:
+        with pytest.raises(DBAPIError):
+            async with transformation_db as db:
+                await db.insert_requirements(key, _nested(32))
+        return
+    async with transformation_db as db:
+        await db.insert_requirements(key, _nested(32))
+    async with transformation_db as db:
+        stored = await db.conn.scalar(
+            select(RequirementsTemplates.requirements_template).where(
+                RequirementsTemplates.requirements_template_id == key
+            )
+        )
+    assert stored == _nested(32)
+
+
 async def test_insert_compute_parcels(
     transformation_db: TransformationDB, transformation_id: UUID, compute_facet
 ):
