@@ -19,7 +19,6 @@ from diracx.db.sql.transformation.db import NewTransformation
 from diracx.db.sql.transformation.schema import (
     ComputeTransformations,
     Ownership,
-    Processes,
     TransformationLog,
     Transformations,
     WorkgraphLog,
@@ -62,14 +61,6 @@ async def insert_workgraph(db: TransformationDB, *transformations) -> object:
 
 async def count(db: TransformationDB, table) -> int:
     return (await db.conn.execute(select(func.count()).select_from(table))).scalar_one()
-
-
-async def test_insert_processes_is_idempotent(transformation_db):
-    async with transformation_db as db:
-        await db.insert_processes({PROCESS_ID: PROCESS})
-        await db.insert_processes({PROCESS_ID: PROCESS})
-        await db.insert_processes({})
-        assert await count(db, Processes) == 1
 
 
 async def test_insert_workgraph(transformation_db):

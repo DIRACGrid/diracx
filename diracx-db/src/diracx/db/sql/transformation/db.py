@@ -12,6 +12,7 @@ from sqlalchemy import Insert, Update, bindparam, func, insert, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.orm import InstrumentedAttribute
 from uuid_utils import UUID, uuid7
 
 from diracx.core.exceptions import (
@@ -529,18 +530,18 @@ class TransformationDB(BaseSQLDB):
     ) -> None:
         """Store a requirement set unless one with its hash already exists.
 
+        Only a duplicate key is skipped, as in :meth:`insert_processes`.
+
         Args:
             requirements_id: Content hash of the canonicalised set.
             requirements: The requirement set.
+
+        Raises:
+            sqlalchemy.exc.DBAPIError: If the database refuses the set.
         """
-        await self.conn.execute(
-            insert(RequirementsTemplates)
-            .prefix_with("IGNORE", dialect="mysql")
-            .prefix_with("OR IGNORE", dialect="sqlite")
-            .values(
-                requirements_template_id=requirements_id,
-                requirements_template=requirements,
-            )
+        await self._insert_skipping_duplicates(
+            RequirementsTemplates.requirements_template_id,
+            {requirements_id: {"requirements_template": requirements}},
         )
 
     async def insert_processes(self, processes: Mapping[bytes, dict[str, Any]]) -> None:
@@ -558,23 +559,42 @@ class TransformationDB(BaseSQLDB):
         Raises:
             sqlalchemy.exc.DBAPIError: If the database refuses a document.
         """
-        if not processes:
+        await self._insert_skipping_duplicates(
+            Processes.process_id,
+            {key: {"process": process} for key, process in processes.items()},
+        )
+
+    async def _insert_skipping_duplicates(
+        self, key: InstrumentedAttribute[bytes], rows: Mapping[bytes, dict[str, Any]]
+    ) -> None:
+        """Insert rows keyed by their primary key, skipping existing keys.
+
+        ``INSERT IGNORE`` would also turn any other error into a warning and
+        drop the row. On MySQL and MariaDB, ``ON DUPLICATE KEY UPDATE`` takes
+        an exclusive lock on an existing row, so rows go in key order: two
+        transactions inserting overlapping sets then lock them in the same
+        order and cannot deadlock on each other, as ``fetch_in_chunks``
+        relies on.
+
+        Args:
+            key: The primary key column.
+            rows: The other columns of each row, by attribute name, keyed by
+                primary key.
+        """
+        if not rows:
             return
-        rows = [{"process_id": k, "process": v} for k, v in processes.items()]
+        table = key.class_
+        values = [{key.key: k, **rows[k]} for k in sorted(rows)]
         stmt: Insert
         match self.conn.dialect.name:
             case "mysql":
-                stmt = mysql_insert(Processes).values(rows)
-                stmt = stmt.on_duplicate_key_update(
-                    {Processes.process_id: Processes.process_id}
-                )
+                stmt = mysql_insert(table).values(values)
+                stmt = stmt.on_duplicate_key_update({key: key})
             case "sqlite":
-                stmt = sqlite_insert(Processes).values(rows)
-                stmt = stmt.on_conflict_do_nothing(
-                    index_elements=[Processes.process_id]
-                )
+                stmt = sqlite_insert(table).values(values)
+                stmt = stmt.on_conflict_do_nothing(index_elements=[key])
             case dialect:
-                raise NotImplementedError(f"insert_processes on {dialect!r}")
+                raise NotImplementedError(f"insert on {dialect!r}")
         await self.conn.execute(stmt)
 
     async def get_processes(
