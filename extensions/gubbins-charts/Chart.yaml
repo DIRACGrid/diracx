@@ -8,7 +8,7 @@ appVersion: "v0.0.1"
 
 dependencies:
   - name: diracx
-    version: "1.1.20"
+    version: "1.2.0"
     repository: "oci://ghcr.io/diracgrid/diracx-charts"
 maintainers:
   - name: Gubbins DiracX Team
