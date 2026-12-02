@@ -9,24 +9,24 @@ simulation where each input is a seed.
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from typing import TYPE_CHECKING
 
-from diracx.core.models._base import BaseModel
 from diracx.core.models.transformation import (
     ComputeParcel,
     InputStatus,
+    Packer,
     PackerInput,
+    PluginArgs,
 )
-from pydantic import ConfigDict
 
 
-class TrivialPackerArgs(BaseModel):
+class TrivialPackerArgs(PluginArgs):
     """Arguments of the trivial packer: there are none.
 
-    Any key is refused, so a transformation configured for another packer
-    fails validation instead of silently ignoring its arguments.
+    Like every ``PluginArgs``, it refuses any key, so a transformation
+    configured for another packer fails validation instead of silently
+    ignoring its arguments.
     """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 async def trivial_packer(
@@ -56,3 +56,8 @@ async def trivial_packer(
     """
     async for packer_input in inputs:
         yield ComputeParcel(input_ids=[packer_input.input_id])
+
+
+if TYPE_CHECKING:
+    # Only mypy reads this: it fails if the packer stops matching the contract
+    _: Packer[TrivialPackerArgs] = trivial_packer

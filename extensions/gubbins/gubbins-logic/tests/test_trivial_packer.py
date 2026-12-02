@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import inspect
-
 import pytest
-from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.models.transformation import PackerInput
+from diracx.logic.transformations import PACKER_KIND, load_plugin, validate_plugin_args
 from pydantic import ValidationError
 from uuid_utils.compat import uuid7
 
@@ -59,7 +57,6 @@ def test_args_reject_unknown_keys():
 
 
 def test_trivial_packer_is_registered():
-    [entry_point] = select_from_extension(group=DiracEntryPoint.PACKERS, name="Trivial")
-    packer = entry_point.load()
-    assert packer is trivial_packer
-    assert inspect.isasyncgenfunction(packer)
+    """Loads through the real entry point, which runs the contract checks."""
+    assert load_plugin(PACKER_KIND, "Trivial") == (trivial_packer, TrivialPackerArgs)
+    assert validate_plugin_args(PACKER_KIND, "Trivial", None) == TrivialPackerArgs()
