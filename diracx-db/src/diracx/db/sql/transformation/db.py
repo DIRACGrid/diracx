@@ -588,10 +588,14 @@ class TransformationDB(BaseSQLDB):
         Returns:
             The documents found, keyed by content hash.
         """
-        stmt = select(Processes.process_id, Processes.process).where(
-            Processes.process_id.in_(list(process_ids))
+        rows = await fetch_in_chunks(
+            self.conn,
+            lambda chunk: select(Processes.process_id, Processes.process).where(
+                Processes.process_id.in_(chunk)
+            ),
+            process_ids,
         )
-        return {pid: process for pid, process in await self.conn.execute(stmt)}
+        return {pid: process for pid, process in rows}
 
     async def insert_compute_parcels(
         self,
