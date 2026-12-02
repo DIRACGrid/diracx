@@ -1,4 +1,4 @@
-"""Tests for the core IntegerFeeder plugin."""
+"""Tests for the core Integer feeder plugin."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ async def _insert_integer_transformation(
                 type="MCSimulation",
                 kind=TransformationKind.COMPUTE,
                 status=TransformationStatus.ACTIVE,
-                feeder="IntegerFeeder",
+                feeder="Integer",
                 feeder_args={"max_count": max_count},
                 feeder_state={"next_seed": next_seed},
                 feeder_enabled=feeder_enabled,
@@ -157,12 +157,12 @@ async def test_integer_feeder_rejects_malformed_bookmark(feeder_state):
 
 def test_integer_feeder_is_registered():
     """Loads through the real entry point, which runs the contract checks."""
-    assert load_plugin(FEEDER_KIND, "IntegerFeeder") == (
+    assert load_plugin(FEEDER_KIND, "Integer") == (
         integer_feeder,
         IntegerFeederArgs,
     )
     assert validate_plugin_args(
-        FEEDER_KIND, "IntegerFeeder", {"max_count": 3}
+        FEEDER_KIND, "Integer", {"max_count": 3}
     ) == IntegerFeederArgs(max_count=3)
 
 
@@ -172,7 +172,7 @@ async def test_integer_feeder_materialises_and_disables(
     transformation_id = await _insert_integer_transformation(
         transformation_db, max_count=5
     )
-    plugin, args_model = load_plugin(FEEDER_KIND, "IntegerFeeder")
+    plugin, args_model = load_plugin(FEEDER_KIND, "Integer")
     async with transformation_db as db:
         columns = await db.get_transformation(transformation_id)
     yields = plugin(
