@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import event, func, insert, select
 from uuid_utils import UUID, uuid7
 
-from diracx.core.exceptions import ConfigurationError
 from diracx.core.models.transformation import (
     FeederInput,
     InputStatus,
@@ -21,12 +18,13 @@ from diracx.core.models.transformation import (
 from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.schema import Inputs, Ownership, Transformations
 from diracx.logic.transformations import (
+    FEEDER_KIND,
     IntegerFeederArgs,
     integer_feeder,
-    load_feeder,
+    load_plugin,
     materialise_feeder_yields,
+    validate_plugin_args,
 )
-from diracx.logic.transformations import feeder as feeder_module
 
 
 @pytest.fixture
@@ -142,39 +140,30 @@ def test_integer_feeder_args_require_positive_max_count(raw_args):
         IntegerFeederArgs.model_validate(raw_args)
 
 
-def test_load_feeder_resolves_integer_feeder_entry_point():
-    plugin, args_model = load_feeder("IntegerFeeder")
-    assert plugin is integer_feeder
-    assert args_model is IntegerFeederArgs
+@pytest.mark.parametrize(
+    "feeder_state",
+    [{"next_seed": "2"}, {"next_seed": True}, {"next_seed": None}],
+    ids=["string", "bool", "null"],
+)
+async def test_integer_feeder_rejects_malformed_bookmark(feeder_state):
+    with pytest.raises(ValueError, match="Unexpected bookmark"):
+        async for _ in integer_feeder(
+            feeder_args=IntegerFeederArgs(max_count=3),
+            feeder_state=feeder_state,
+            scouting=False,
+        ):
+            pass
 
 
-def test_load_feeder_unknown_name():
-    with pytest.raises(ConfigurationError, match="No feeder named"):
-        load_feeder("DoesNotExistFeeder")
-
-
-def test_load_feeder_rejects_sync_generator(monkeypatch):
-    def sync_feeder(*, feeder_args: IntegerFeederArgs, feeder_state, scouting):
-        yield NoMoreFeederInputs()
-
-    entry_point = SimpleNamespace(load=lambda: sync_feeder)
-    monkeypatch.setattr(
-        feeder_module, "select_from_extension", lambda **_: [entry_point]
+def test_integer_feeder_is_registered():
+    """Loads through the real entry point, which runs the contract checks."""
+    assert load_plugin(FEEDER_KIND, "IntegerFeeder") == (
+        integer_feeder,
+        IntegerFeederArgs,
     )
-    with pytest.raises(ConfigurationError, match="async generator function"):
-        load_feeder("SyncFeeder")
-
-
-def test_load_feeder_requires_pydantic_feeder_args(monkeypatch):
-    async def untyped_feeder(*, feeder_args: dict, feeder_state, scouting):
-        yield NoMoreFeederInputs()
-
-    entry_point = SimpleNamespace(load=lambda: untyped_feeder)
-    monkeypatch.setattr(
-        feeder_module, "select_from_extension", lambda **_: [entry_point]
-    )
-    with pytest.raises(ConfigurationError, match="pydantic model"):
-        load_feeder("UntypedFeeder")
+    assert validate_plugin_args(
+        FEEDER_KIND, "IntegerFeeder", {"max_count": 3}
+    ) == IntegerFeederArgs(max_count=3)
 
 
 async def test_integer_feeder_materialises_and_disables(
@@ -183,7 +172,7 @@ async def test_integer_feeder_materialises_and_disables(
     transformation_id = await _insert_integer_transformation(
         transformation_db, max_count=5
     )
-    plugin, args_model = load_feeder("IntegerFeeder")
+    plugin, args_model = load_plugin(FEEDER_KIND, "IntegerFeeder")
     async with transformation_db as db:
         columns = await db.get_transformation(transformation_id)
     yields = plugin(

@@ -1,16 +1,12 @@
-"""Feeder plugin loading and materialisation into TransformationDB rows."""
+"""Materialisation of feeder proposals into TransformationDB rows."""
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import AsyncIterable, Callable
-from typing import Any, get_type_hints
+from collections.abc import AsyncIterable
+from typing import Any
 
-from pydantic import BaseModel
 from uuid_utils import UUID
 
-from diracx.core.exceptions import ConfigurationError
-from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.models.transformation import (
     FeederInput,
     FeederProposal,
@@ -22,40 +18,6 @@ from diracx.db.sql import TransformationDB
 # Default insert chunk size when a feeder yields many ``FeederInput``s before a
 # ``SetFeederState``. Hash dedup makes early commits safe on restart.
 DEFAULT_INPUT_BATCH_SIZE = 1000
-
-
-def load_feeder(name: str) -> tuple[Callable[..., Any], type[BaseModel]]:
-    """Find a feeder plugin and the model of its arguments.
-
-    The highest priority extension registering ``name`` wins. The arguments
-    model is the annotation of the plugin's ``feeder_args`` parameter.
-
-    Args:
-        name: Entry-point name stored in ``Transformations.Feeder``.
-
-    Returns:
-        The plugin function and its arguments model.
-
-    Raises:
-        ConfigurationError: If no feeder is registered under ``name``, it is
-            not an async generator function, or its ``feeder_args`` is not
-            annotated with a pydantic model.
-    """
-    entry_points = select_from_extension(group=DiracEntryPoint.FEEDERS, name=name)
-    if not entry_points:
-        raise ConfigurationError(
-            f"No feeder named {name!r} is registered under "
-            f"{DiracEntryPoint.FEEDERS.value!r}"
-        )
-    plugin = entry_points[0].load()
-    if not inspect.isasyncgenfunction(plugin):
-        raise ConfigurationError(f"Feeder {name!r} must be an async generator function")
-    args_model = get_type_hints(plugin).get("feeder_args")
-    if not (isinstance(args_model, type) and issubclass(args_model, BaseModel)):
-        raise ConfigurationError(
-            f"Feeder {name!r} must annotate feeder_args with a pydantic model"
-        )
-    return plugin, args_model
 
 
 async def _commit_batch(
