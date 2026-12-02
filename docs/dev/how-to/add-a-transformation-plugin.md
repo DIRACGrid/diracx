@@ -152,6 +152,8 @@ async def fixed_size_packer(
 
 A plugin must accept every core parameter, even one it does not use, as `fixed_size_packer` does with `input_overview`.
 
+For a complete packer in an extension, with its registration and tests, see the `Trivial` packer of `gubbins`: `extensions/gubbins/gubbins-logic/src/gubbins/logic/transformations/packers/trivial.py`. It makes one parcel per input and takes no arguments.
+
 ### Ask for installation dependencies
 
 This is *dependency injection*: the plugin only declares what it needs, and the framework creates the object and hands it over, so the plugin never reads environment variables or opens connections itself. DiracX already works this way for routes and tasks, where a parameter annotated with a database class receives a database.
@@ -251,7 +253,7 @@ Add the function to the entry-point group of its kind in your package's `pyproje
 Catalog = "gubbins.logic.transformations.feeders:catalog_feeder"
 
 [project.entry-points."diracx.transformation.packers"]
-FixedSize = "diracx.logic.transformations.packers:fixed_size_packer"
+Trivial = "gubbins.logic.transformations.packers:trivial_packer"
 ```
 
 If an extension registers a name that DiracX also registers, the extension's plugin wins.
