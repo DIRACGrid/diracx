@@ -1,0 +1,18 @@
+{
+  "#main": {
+    "Workgraph": {
+      "schema_version": "1.0",
+      "type": "Test"
+    }
+  },
+  "#main/echo": {
+    "Transformation": {
+      "packer": {
+        "name": "FixedSize",
+        "args": {
+          "group_size": 1
+        }
+      }
+    }
+  }
+}

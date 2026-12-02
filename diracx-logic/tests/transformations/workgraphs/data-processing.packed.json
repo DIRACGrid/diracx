@@ -1,0 +1,89 @@
+{
+  "class": "Workflow",
+  "label": "Sprucing",
+  "inputs": [
+    {
+      "id": "#main/raw-data",
+      "type": {
+        "type": "array",
+        "items": [
+          "File",
+          "string"
+        ]
+      }
+    },
+    {
+      "id": "#main/options",
+      "type": "string",
+      "default": "sprucing-options.py"
+    }
+  ],
+  "steps": [
+    {
+      "id": "#main/sprucing",
+      "run": {
+        "class": "CommandLineTool",
+        "baseCommand": [
+          "lb-run",
+          "Moore"
+        ],
+        "inputs": [
+          {
+            "id": "#main/sprucing/run/input-data",
+            "type": {
+              "type": "array",
+              "items": [
+                "File",
+                "string"
+              ]
+            }
+          },
+          {
+            "id": "#main/sprucing/run/options",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "#main/sprucing/run/spruced",
+            "type": {
+              "type": "array",
+              "items": "File"
+            },
+            "outputBinding": {
+              "glob": "*.dst"
+            }
+          }
+        ]
+      },
+      "in": [
+        {
+          "id": "#main/sprucing/input-data",
+          "source": "#main/raw-data"
+        },
+        {
+          "id": "#main/sprucing/options",
+          "source": "#main/options"
+        }
+      ],
+      "out": [
+        "#main/sprucing/spruced"
+      ]
+    }
+  ],
+  "id": "#main",
+  "outputs": [
+    {
+      "id": "#main/spruced",
+      "type": {
+        "type": "array",
+        "items": "File"
+      },
+      "outputSource": "#main/sprucing/spruced"
+    }
+  ],
+  "cwlVersion": "v1.2",
+  "$namespaces": {
+    "dirac": "https://diracgrid.org/cwl#"
+  }
+}
