@@ -7,7 +7,10 @@ default_install_hook_types:
 default_language_version:
   python: python3
 
-# Some local hooks (language: system, "pixi run ...") need pixi installed.
+# The local hooks that run a script (language: system, "pixi run ...") need
+# pixi installed. They use --frozen so that a commit never rewrites pixi.lock.
+# Scripts that only need the standard library run in the small "pre-commit"
+# environment; the settings documentation generator needs the "default" one.
 default_stages: [pre-commit]
 
 repos:
@@ -98,8 +101,8 @@ repos:
     hooks:
       - id: diracx-env-example
         name: Generate the diracx.env example
-        entry: python scripts/generate_release_env.py
-        language: python
+        entry: pixi run -e pre-commit --frozen python scripts/generate_release_env.py
+        language: system
         pass_filenames: false
         files: ^(scripts/generate_release_env\.py|diracx-[a-z]+/src/.*\.py|diracx-db/pyproject\.toml|docs/admin/how-to/install-without-kubernetes/diracx\.env\.example)$
 
@@ -107,7 +110,7 @@ repos:
     hooks:
       - id: generate-pixi-docs
         name: Generate pixi tasks documentation
-        entry: pixi run -e default python scripts/generate_pixi_tasks_doc.py
+        entry: pixi run -e pre-commit --frozen python scripts/generate_pixi_tasks_doc.py
         language: system
         pass_filenames: false
         files: ^pixi\.toml$|^pixi\.lock$ # only run if pixi files change
@@ -116,7 +119,7 @@ repos:
     hooks:
       - id: settings-doc-check
         name: Generate settings documentation
-        entry: pixi run -e default python scripts/generate_settings_docs.py
+        entry: pixi run -e default --frozen python scripts/generate_settings_docs.py
         language: system
         pass_filenames: false
         files: ^(diracx-.*/src/diracx/.*/settings\.py|docs/.*\.j2|docs/templates/.*\.jinja|scripts/generate_settings_docs\.py)$
@@ -129,7 +132,8 @@ repos:
       - id: check-all-required
         name: Require __all__ list in package and top-level subpackage modules
         language: system
-        entry: pixi run -e default python scripts/check_init_files_precommit_hook.py --mode=require-list
+        entry: pixi run -e pre-commit --frozen python scripts/check_init_files_precommit_hook.py --mode=require-list
+        require_serial: true
         files: ^(diracx-|extensions/gubbins/gubbins-)[a-z]+/src/[a-z]+/[a-z]+/((.*/)*__init__\.py|[a-zA-Z0-9_]+\.py)$
         exclude: (test|_generated|__main__)
 
@@ -140,7 +144,8 @@ repos:
       - id: check-all-forbidden
         name: Forbid __all__ in subpackage submodules
         language: system
-        entry: pixi run -e default python scripts/check_init_files_precommit_hook.py --mode=forbid
+        entry: pixi run -e pre-commit --frozen python scripts/check_init_files_precommit_hook.py --mode=forbid
+        require_serial: true
         files: ^(diracx-|extensions/gubbins/gubbins-)[a-z]+/src/[a-z]+/[a-z]+/[a-z_]+/.+\.py$
         exclude: (__init__\.py$|test|_generated|__main__|/patches/)
 
