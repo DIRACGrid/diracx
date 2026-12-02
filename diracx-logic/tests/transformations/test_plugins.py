@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.metadata import EntryPoint
 from types import SimpleNamespace
 
 import pytest
@@ -182,6 +183,25 @@ def test_kind_name_must_match_the_protocol_args_param():
 def test_load_unknown_name(kind):
     with pytest.raises(ConfigurationError, match=f"No {kind.name} named"):
         load_plugin(kind, "DoesNotExist")
+
+
+@pytest.mark.parametrize(
+    ("target", "cause"),
+    [
+        ("no_such_module:feeder", ModuleNotFoundError),
+        ("diracx.logic.transformations:no_such_feeder", AttributeError),
+    ],
+    ids=["missing-module", "missing-attribute"],
+)
+def test_load_wraps_entry_point_errors(monkeypatch, target, cause):
+    """An entry point whose target cannot be imported is a configuration error."""
+    entry_point = EntryPoint(name="Broken", value=target, group=FEEDER_KIND.group)
+    monkeypatch.setattr(
+        plugins_module, "select_from_extension", lambda **_: [entry_point]
+    )
+    with pytest.raises(ConfigurationError, match="Error loading feeder 'Broken'") as e:
+        load_plugin(FEEDER_KIND, "Broken")
+    assert isinstance(e.value.__cause__, cause)
 
 
 def test_load_feeder(register):

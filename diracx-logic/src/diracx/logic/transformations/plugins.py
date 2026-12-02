@@ -149,13 +149,13 @@ def load_plugin(
         and its arguments model.
 
     Raises:
-        ConfigurationError: If nothing is registered under ``name``, the plugin
-            is not an async generator function, it does not accept the
-            contract's keyword parameters, it requires a parameter the contract
-            never passes, it marks a contract parameter as ``INJECTED``, it
-            declares an ``INJECTED`` dependency (not supported yet), one of its
-            annotations cannot be evaluated, or its arguments parameter is not
-            annotated with a ``PluginArgs`` subclass.
+        ConfigurationError: If nothing is registered under ``name``, its entry-point
+            cannot be loaded, the plugin is not an async generator function, it
+            does not accept the contract's keyword parameters, it requires a
+            parameter the contract never passes, it marks a contract parameter as
+            ``INJECTED``, it declares an ``INJECTED`` dependency (not supported
+            yet), one of its annotations cannot be evaluated, or its arguments
+            parameter is not annotated with a ``PluginArgs`` subclass.
     """
     plugin, args_model = _load_plugin(kind, name)
     # The runtime checks in _load_plugin stand in for what mypy cannot see
@@ -175,11 +175,15 @@ def _load_plugin(
         raise ConfigurationError(
             f"No {kind.name} named {name!r} is registered under {kind.group.value!r}"
         )
-    plugin = entry_points[0].load()
+    try:
+        plugin = entry_points[0].load()
+    except Exception as e:
+        raise ConfigurationError(f"Error loading {kind.name} {name!r}: {e!r}") from e
     if not inspect.isasyncgenfunction(plugin):
         raise ConfigurationError(
             f"{kind.name.capitalize()} {name!r} must be an async generator function"
         )
+
     _check_contract(kind, name, plugin)
     try:
         hints = get_type_hints(plugin)
