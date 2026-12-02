@@ -321,28 +321,9 @@ jobs:
         run: pixi run -e ${{ matrix.package }}-generate-client generate-client
 
   pre-commit:
-    # Runs all the pre-commit-stage hooks (anything not marked
-    # stages: [manual] in .pre-commit-config.yaml). Hook rev updates come
-    # from Renovate's pre-commit manager.
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: 3.x
-      # Not pre-commit/action: it calls actions/cache by tag, which the organization policy rejects.
-      - name: Install pre-commit
-        run: pip install pre-commit==4.7.0
-      - name: Run pre-commit
-        run: pre-commit run --all-files --show-diff-on-failure --color=always
-
-  pre-commit-pixi-hooks:
-    # Runs the pixi-dependent local hooks (stages: [manual] in
-    # .pre-commit-config.yaml), which need a pixi environment to run.
-    name: pre-commit (pixi-dependent hooks)
+    # Runs every pre-commit hook, the same set a local commit runs. Needs pixi
+    # because some local hooks call "pixi run". Hook rev updates come from
+    # Renovate's pre-commit manager.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -357,8 +338,5 @@ jobs:
         with:
           cache: false
           environments: pre-commit
-      - name: Run pixi-dependent pre-commit hooks
-        run: |
-          for hook in generate-pixi-docs settings-doc-check check-all-required check-all-forbidden; do
-            pixi run pre-commit run "$hook" --all-files --hook-stage manual
-          done
+      - name: Run pre-commit
+        run: pixi run pre-commit run --all-files --show-diff-on-failure --color=always
