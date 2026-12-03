@@ -101,6 +101,6 @@ for counter in journalled_counters(metadata):
 
 ### Further reading
 
-- **ADR**: `docs/explanations/adr/0009-journalled-counters.md`
+- **ADR**: `docs/adr/0009-journalled-counters.md`
 - **Module docstring**: `diracx-db/src/diracx/db/sql/utils/counters.py`
 - **Tests**: `diracx-db/tests/transformation/test_counters.py`
