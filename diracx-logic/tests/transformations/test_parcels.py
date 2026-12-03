@@ -23,16 +23,6 @@ from diracx.db.sql.transformation.schema import (
 from diracx.logic.transformations import set_parcel_status
 
 
-@pytest.fixture
-async def transformation_db():
-    db = TransformationDB("sqlite+aiosqlite:///:memory:")
-    async with db.engine_context():
-        async with db.engine.begin() as conn:
-            await conn.run_sync(db.metadata.create_all)
-            await db.post_create(conn)
-        yield db
-
-
 async def add_assigned_parcel(db: TransformationDB, n_inputs: int) -> UUID:
     """Insert a transformation with one Assigned parcel made of ``n_inputs``."""
     ownership_id, transformation_id, parcel_id = uuid7(), uuid7(), uuid7()

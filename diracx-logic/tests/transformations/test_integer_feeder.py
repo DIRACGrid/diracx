@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import event, func, insert, select
+from sqlalchemy import func, insert, select
 from uuid_utils import UUID, uuid7
 
 from diracx.core.models.transformation import (
@@ -26,21 +26,6 @@ from diracx.logic.transformations import (
     validate_plugin_args,
 )
 from diracx.logic.transformations.feeders import integer as integer_module
-
-
-@pytest.fixture
-async def transformation_db():
-    db = TransformationDB("sqlite+aiosqlite:///:memory:")
-    async with db.engine_context():
-        event.listen(
-            db.engine.sync_engine,
-            "connect",
-            lambda dbapi_conn, _: dbapi_conn.cursor().execute("PRAGMA foreign_keys=ON"),
-        )
-        async with db.engine.begin() as conn:
-            await conn.run_sync(db.metadata.create_all)
-            await db.post_create(conn)
-        yield db
 
 
 async def _insert_integer_transformation(
