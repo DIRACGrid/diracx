@@ -22,7 +22,7 @@ Alternatively, you should make an extension if you want for example to:
 
 Lastly, in some situations it might make sense to contribute to DiracX itself rather than having an extension if the changes are small or potentially useful to other installations.
 
-As always, [open a discussion](https://github.com/DIRACGrid/diracx/discussions) or attend the [biweekly DIRAC community meeting](https://indico.cern.ch/category/4205/) if you are unsure and would like to discuss your needs.
+As always, [open a discussion](https://github.com/orgs/DIRACGrid/discussions) or attend the [biweekly DIRAC community meeting](https://indico.cern.ch/category/4205/) if you are unsure and would like to discuss your needs.
 
 ## What do you need to extend?
 
