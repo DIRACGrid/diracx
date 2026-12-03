@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterable
 from typing import Any
 
-from uuid_utils import UUID
-
 from diracx.core.models.transformation import (
     FeederInput,
     FeederProposal,
@@ -14,6 +12,7 @@ from diracx.core.models.transformation import (
     SetFeederState,
 )
 from diracx.db.sql import TransformationDB
+from diracx.db.sql.transformation.db import AnyUUID
 
 # Default insert chunk size when a feeder yields many ``FeederInput``s before a
 # ``SetFeederState``. Hash dedup makes early commits safe on restart.
@@ -22,7 +21,7 @@ DEFAULT_INPUT_BATCH_SIZE = 1000
 
 async def _commit_batch(
     transformation_db: TransformationDB,
-    transformation_id: UUID,
+    transformation_id: AnyUUID,
     pending: list[FeederInput],
     *,
     feeder_state: dict[str, Any] | None = None,
@@ -42,7 +41,7 @@ async def _commit_batch(
 
 
 async def materialise_feeder_yields(
-    transformation_id: UUID,
+    transformation_id: AnyUUID,
     yields: AsyncIterable[FeederProposal],
     transformation_db: TransformationDB,
     *,
@@ -52,11 +51,12 @@ async def materialise_feeder_yields(
 
     Owns transaction boundaries. ``FeederInput`` proposals are inserted in
     chunks of ``input_batch_size`` so a long run does not hold every row in
-    memory or in one transaction. ``SetFeederState`` flushes any remainder and
-    updates the bookmark in the same transaction. ``NoMoreFeederInputs``
-    flushes any remainder, clears ``FeederEnabled``, then stops. A trailing
-    remainder when the iterable ends is flushed as an insert-only commit
-    (bookmark unchanged).
+    memory or in one transaction. A full chunk is written when the next
+    ``FeederInput`` arrives. ``SetFeederState`` flushes any pending inputs,
+    including a full chunk, and updates the bookmark in the same transaction.
+    ``NoMoreFeederInputs`` flushes any remainder, clears ``FeederEnabled``,
+    then stops. A trailing remainder when the iterable ends is flushed as an
+    insert-only commit (bookmark unchanged).
 
     Inserting ahead of the bookmark is safe: ``InputHash`` deduplication drops
     repeats if the feeder is restarted before the next ``SetFeederState``.
@@ -67,8 +67,9 @@ async def materialise_feeder_yields(
         transformation_db: DB instance; must not already be in a transaction
             (this function opens one per batch). A task obtains it with
             ``Annotated[TransformationDB, NoTransaction()]``.
-        input_batch_size: Max ``FeederInput`` rows buffered before an insert-only
-            commit. Must be >= 1.
+        input_batch_size: Max ``FeederInput`` rows per commit; a full chunk
+            followed by another ``FeederInput`` is committed insert-only.
+            Must be >= 1.
 
     Raises:
         TypeError: If the iterable yields an unsupported type.
@@ -81,10 +82,12 @@ async def materialise_feeder_yields(
 
     async for item in yields:
         if isinstance(item, FeederInput):
-            pending.append(item)
+            # Flush a full chunk only once more inputs follow, so a
+            # SetFeederState right after it commits in the same transaction
             if len(pending) >= input_batch_size:
                 await _commit_batch(transformation_db, transformation_id, pending)
                 pending = []
+            pending.append(item)
             continue
 
         if isinstance(item, SetFeederState):

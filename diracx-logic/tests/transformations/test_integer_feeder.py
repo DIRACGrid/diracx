@@ -25,6 +25,7 @@ from diracx.logic.transformations import (
     materialise_feeder_yields,
     validate_plugin_args,
 )
+from diracx.logic.transformations.feeders import integer as integer_module
 
 
 @pytest.fixture
@@ -129,6 +130,38 @@ async def test_integer_feeder_already_exhausted():
         )
     ]
     assert yields == [NoMoreFeederInputs()]
+
+
+@pytest.mark.parametrize(
+    ("next_seed", "max_count", "expected"),
+    [
+        (0, 5, [0, 1, "state 2", 2, 3, "state 4", 4, "state 5", "end"]),
+        # Resumes mid-range; the range ends on a multiple: one final bookmark
+        (3, 6, [3, "state 4", 4, 5, "state 6", "end"]),
+    ],
+    ids=["from-start", "resumed"],
+)
+async def test_integer_feeder_bookmarks_every_batch(
+    monkeypatch, next_seed, max_count, expected
+):
+    monkeypatch.setattr(integer_module, "DEFAULT_INPUT_BATCH_SIZE", 2)
+
+    def describe(item):
+        if isinstance(item, FeederInput):
+            return item.descriptor["seed"]
+        if isinstance(item, SetFeederState):
+            return f"state {item.state['next_seed']}"
+        return "end"
+
+    yields = [
+        describe(item)
+        async for item in integer_feeder(
+            feeder_args=IntegerFeederArgs(max_count=max_count),
+            feeder_state={"next_seed": next_seed},
+            scouting=False,
+        )
+    ]
+    assert yields == expected
 
 
 @pytest.mark.parametrize(
