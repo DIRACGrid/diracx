@@ -82,9 +82,9 @@ class PolicyViolationError(ValueError):
 def check_policy(document: dict[str, Any]) -> None:
     """Check every process of a packed document against the submission rules.
 
-    This is the second check on a submission, after it has been found to be
-    self-contained. The schema is only validated afterwards, so the document
-    may not be valid CWL yet.
+    A submission is checked against the policy once it has been found to be
+    valid, self-contained CWL. The policy does not rely on the validation,
+    so it also refuses, rather than fails on, what it cannot read.
 
     Args:
         document: A packed CWL document that passes
@@ -192,8 +192,8 @@ def _steps(process: dict[str, Any]) -> list[dict[str, Any]] | None:
 def _classes(value: Any) -> list[tuple[str, dict]] | None:
     """Requirements or hints with their class, from list or map form.
 
-    ``None`` if they are neither: the schema is only validated after the
-    policy, so the document may not be valid CWL yet.
+    ``None`` if they are neither, which the policy does not assume the
+    schema validation has ruled out.
     """
     if value is None:
         return []

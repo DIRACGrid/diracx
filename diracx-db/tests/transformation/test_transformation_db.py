@@ -6,9 +6,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import delete, func, insert, select, update
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from uuid_utils import UUID, uuid7
 
+from diracx.core.cwl import entry_identity, subgraph
 from diracx.core.exceptions import (
     InputStatusConflictError,
     TransformationNotFoundError,
@@ -391,6 +392,150 @@ async def test_insert_requirements_deduplicates(transformation_db: Transformatio
             select(func.count()).select_from(RequirementsTemplates)
         )
     assert count == 1
+
+
+async def test_insert_processes_deduplicates(transformation_db: TransformationDB):
+    a, b = b"a" * 32, b"b" * 32
+    async with transformation_db as db:
+        await db.insert_processes({a: {"class": "Workflow"}})
+    async with transformation_db as db:
+        await db.insert_processes({a: {"class": "Workflow"}, b: {"class": "Tool"}})
+        await db.insert_processes({})
+        count = await db.conn.scalar(select(func.count()).select_from(Processes))
+    assert count == 2
+
+
+async def test_get_processes_returns_only_what_is_stored(
+    transformation_db: TransformationDB,
+):
+    a = b"a" * 32
+    async with transformation_db as db:
+        await db.insert_processes({a: {"class": "Workflow", "steps": []}})
+        found = await db.get_processes([a, b"z" * 32])
+    assert found == {a: {"class": "Workflow", "steps": []}}
+
+
+async def test_get_processes_across_chunks(
+    transformation_db: TransformationDB, small_chunks
+):
+    stored = {bytes([i]) * 32: {"class": "Workflow", "label": str(i)} for i in range(5)}
+    async with transformation_db as db:
+        await db.insert_processes(stored)
+        found = await db.get_processes([*stored, b"z" * 32, next(iter(stored))])
+    assert found == stored
+
+
+async def test_stored_processes_re_hash_to_their_identity(
+    transformation_db: TransformationDB,
+):
+    # A database may re-sort keys and reformat numbers in a JSON column, so a
+    # row read back is not the bytes that were hashed: it must still hash the same
+    tool = {
+        "class": "CommandLineTool",
+        "id": "#tool.cwl",
+        "baseCommand": ["lb-prod-run"],
+        "inputs": [
+            {
+                "id": "#tool.cwl/conf",
+                "type": "Any",
+                "default": [0.1, 1e-7, -0.0, 1.5e300, "ünïcødé", {"z": 1, "a": 2}],
+            },
+            # Named types, as cwltool --pack writes them
+            {
+                "id": "#tool.cwl/mode",
+                "type": {
+                    "type": "enum",
+                    "name": "#tool.cwl/mode/Mode",
+                    "symbols": ["#tool.cwl/mode/Mode/fast", "#tool.cwl/mode/Mode/full"],
+                },
+            },
+            {
+                "id": "#tool.cwl/event",
+                "type": {
+                    "type": "record",
+                    "name": "#tool.cwl/event/Event",
+                    "fields": [
+                        {"name": "#tool.cwl/event/Event/run", "type": "int"},
+                        {"name": "#tool.cwl/event/Event/weight", "type": "double"},
+                    ],
+                },
+            },
+        ],
+        "outputs": [],
+    }
+    workflow = {
+        "class": "Workflow",
+        "id": "#main",
+        "inputs": [],
+        "outputs": [],
+        "steps": [{"id": "#main/s0", "run": "#tool.cwl", "in": [], "out": []}],
+    }
+    packed = {"cwlVersion": "v1.2", "$graph": [workflow, tool]}
+    rows = {
+        entry_identity(packed, entry_id): subgraph(packed, entry_id)
+        for entry_id in ("#main", "#tool.cwl")
+    }
+    async with transformation_db as db:
+        await db.insert_processes(rows)
+    async with transformation_db as db:
+        stored = await db.get_processes(rows)
+    assert stored.keys() == rows.keys()
+    for process_id, document in stored.items():
+        root = document["$graph"][0]["id"]
+        assert entry_identity(document, root) == process_id
+
+
+def _nested(depth: int) -> dict:
+    """An object whose depth, as MySQL's ``JSON_DEPTH`` counts it, is ``depth``."""
+    document: dict = {}
+    for _ in range(depth - 1):
+        document = {"a": document}
+    return document
+
+
+async def test_a_process_too_deep_for_the_database_is_refused_not_lost(
+    transformation_db: TransformationDB, request
+):
+    # Nothing checking a submitted process bounds how deep it nests yet, and
+    # the backends differ: MariaDB checks that it is valid JSON, which fails
+    # from 32 levels deep; MySQL's JSON type refuses more than 100. Real
+    # processes nest about 10 deep.
+    limit = {"sqlite": None, "mysql": 100, "mariadb": 31}[
+        request.node.callspec.params["sql_db_url"]
+    ]
+    for depth in (31, 32, 100, 101):
+        key = bytes([depth]) * 32
+        if limit is not None and depth > limit:
+            with pytest.raises(DBAPIError):
+                async with transformation_db as db:
+                    await db.insert_processes({key: _nested(depth)})
+            continue
+        async with transformation_db as db:
+            await db.insert_processes({key: _nested(depth)})
+        async with transformation_db as db:
+            assert await db.get_processes([key]) == {key: _nested(depth)}
+
+
+async def test_a_requirement_set_the_database_refuses_is_not_lost(
+    transformation_db: TransformationDB, request
+):
+    # MariaDB refuses JSON from 32 levels deep; INSERT IGNORE dropped the row
+    refused = request.node.callspec.params["sql_db_url"] == "mariadb"
+    key = b"\x02" * 32
+    if refused:
+        with pytest.raises(DBAPIError):
+            async with transformation_db as db:
+                await db.insert_requirements(key, _nested(32))
+        return
+    async with transformation_db as db:
+        await db.insert_requirements(key, _nested(32))
+    async with transformation_db as db:
+        stored = await db.conn.scalar(
+            select(RequirementsTemplates.requirements_template).where(
+                RequirementsTemplates.requirements_template_id == key
+            )
+        )
+    assert stored == _nested(32)
 
 
 async def test_insert_compute_parcels(
