@@ -19,6 +19,7 @@ from diracx.core.models.transformation import (
 from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.db import _input_hash
 from diracx.db.sql.transformation.schema import Inputs, Ownership, Transformations
+from diracx.logic.transformations import feeder as feeder_module
 from diracx.logic.transformations import materialise_feeder_yields
 
 
@@ -244,6 +245,38 @@ async def test_materialise_flushes_full_input_batches_before_state(
     # Two full batches of 2 committed; the 5th Input was still pending.
     assert count == 4
     assert columns["feeder_state"] == {"next_seed": 0}
+
+
+async def test_materialise_commits_full_batch_with_following_state(
+    transformation_db: TransformationDB, transformation_id: UUID, monkeypatch
+):
+    """A bookmark right after a full batch shares its transaction."""
+    commits = []
+    commit_batch = feeder_module._commit_batch
+
+    async def _recording_commit_batch(db, tid, pending, **kwargs):
+        commits.append((len(pending), kwargs.get("feeder_state")))
+        await commit_batch(db, tid, pending, **kwargs)
+
+    monkeypatch.setattr(feeder_module, "_commit_batch", _recording_commit_batch)
+
+    await materialise_feeder_yields(
+        transformation_id,
+        _fake_seed_feeder(start=0, stop=4),
+        transformation_db,
+        input_batch_size=2,
+    )
+
+    # The first full batch is flushed when seed 2 arrives; the second one
+    # waits for the bookmark instead of being committed on its own
+    assert commits == [(2, None), (2, {"next_seed": 4})]
+    async with transformation_db as db:
+        count = await db.conn.scalar(
+            select(func.count()).where(Inputs.transformation_id == transformation_id)
+        )
+        columns = await db.get_transformation(transformation_id)
+    assert count == 4
+    assert columns["feeder_state"] == {"next_seed": 4}
 
 
 async def test_materialise_rejects_invalid_batch_size(
