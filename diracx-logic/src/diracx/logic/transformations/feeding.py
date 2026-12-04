@@ -41,7 +41,7 @@ async def _commit_batch(
             )
 
 
-async def materialise_feeder_yields(
+async def feed_transformation(
     transformation_id: AnyUUID,
     yields: AsyncIterable[FeederProposal],
     transformation_db: TransformationDB,

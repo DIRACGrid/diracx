@@ -20,8 +20,8 @@ from diracx.core.models.transformation import (
 from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.db import _input_hash
 from diracx.db.sql.transformation.schema import Inputs, Ownership, Transformations
-from diracx.logic.transformations import feeder as feeder_module
-from diracx.logic.transformations import materialise_feeder_yields
+from diracx.logic.transformations import feed_transformation
+from diracx.logic.transformations import feeding as feeding_module
 
 
 @pytest.fixture
@@ -71,7 +71,7 @@ async def _fake_seed_feeder(*, start: int, stop: int, exhausted: bool = False):
 async def test_materialise_commits_batch_with_feeder_state(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id,
         _fake_seed_feeder(start=0, stop=3),
         transformation_db,
@@ -107,7 +107,7 @@ async def test_materialise_commits_batch_with_feeder_state(
 async def test_materialise_no_more_inputs_disables_feeder(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id,
         _fake_seed_feeder(start=0, stop=2, exhausted=True),
         transformation_db,
@@ -138,7 +138,7 @@ async def test_materialise_no_more_inputs_flushes_pending_without_state(
         )
         yield NoMoreFeederInputs()
 
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id, _pending_then_done(), transformation_db
     )
 
@@ -166,13 +166,13 @@ async def test_materialise_no_more_inputs_flushes_pending_without_state(
 async def test_materialise_deduplicates_on_refeed(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id,
         _fake_seed_feeder(start=0, stop=2),
         transformation_db,
     )
     # Same hashes again must not raise or create extra rows
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id,
         _fake_seed_feeder(start=0, stop=2),
         transformation_db,
@@ -189,7 +189,7 @@ async def test_materialise_deduplicates_on_refeed(
 async def test_materialise_flushes_remainder_without_feeder_state(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id,
         _aiter([FeederInput(descriptor={"seed": 1})]),
         transformation_db,
@@ -215,7 +215,7 @@ async def test_materialise_flushes_full_input_batches_before_state(
         raise RuntimeError("stop before SetFeederState")
 
     with pytest.raises(RuntimeError, match="stop before SetFeederState"):
-        await materialise_feeder_yields(
+        await feed_transformation(
             transformation_id,
             _gen(),
             transformation_db,
@@ -238,15 +238,15 @@ async def test_materialise_commits_full_batch_with_following_state(
 ):
     """A bookmark right after a full batch shares its transaction."""
     commits = []
-    commit_batch = feeder_module._commit_batch
+    commit_batch = feeding_module._commit_batch
 
     async def _recording_commit_batch(db, tid, pending, **kwargs):
         commits.append((len(pending), kwargs.get("feeder_state")))
         await commit_batch(db, tid, pending, **kwargs)
 
-    monkeypatch.setattr(feeder_module, "_commit_batch", _recording_commit_batch)
+    monkeypatch.setattr(feeding_module, "_commit_batch", _recording_commit_batch)
 
-    await materialise_feeder_yields(
+    await feed_transformation(
         transformation_id,
         _fake_seed_feeder(start=0, stop=4),
         transformation_db,
@@ -269,7 +269,7 @@ async def test_materialise_rejects_invalid_batch_size(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
     with pytest.raises(ValueError, match="input_batch_size"):
-        await materialise_feeder_yields(
+        await feed_transformation(
             transformation_id,
             _aiter([]),
             transformation_db,
@@ -281,7 +281,7 @@ async def test_materialise_rejects_unknown_yield_type(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
     with pytest.raises(ConfigurationError, match="unsupported type: str"):
-        await materialise_feeder_yields(
+        await feed_transformation(
             transformation_id,
             _aiter(["not-a-proposal"]),
             transformation_db,

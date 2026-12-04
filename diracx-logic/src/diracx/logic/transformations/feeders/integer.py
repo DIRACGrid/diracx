@@ -17,7 +17,7 @@ from diracx.core.models.transformation import (
     SetFeederState,
 )
 
-from ..feeder import DEFAULT_INPUT_BATCH_SIZE
+from ..feeding import DEFAULT_INPUT_BATCH_SIZE
 
 
 class IntegerFeederArgs(PluginArgs):
