@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, insert, select
 from uuid_utils import UUID, uuid7
 
+from diracx.core.exceptions import InvalidFeederStateError
 from diracx.core.models.transformation import (
     FeederInput,
     InputStatus,
@@ -164,13 +165,14 @@ def test_integer_feeder_args_require_positive_max_count(raw_args):
     ids=["string", "bool", "null"],
 )
 async def test_integer_feeder_rejects_malformed_bookmark(feeder_state):
-    with pytest.raises(ValueError, match="Unexpected bookmark"):
+    with pytest.raises(InvalidFeederStateError, match="'next_seed' is not") as e:
         async for _ in integer_feeder(
             feeder_args=IntegerFeederArgs(max_count=3),
             feeder_state=feeder_state,
             scouting=False,
         ):
             pass
+    assert e.value.feeder_state == feeder_state
 
 
 def test_integer_feeder_is_registered():

@@ -83,5 +83,9 @@ class Feeder(Protocol[ArgsT_contra]):
             feeder_state: The bookmark last stored with ``SetFeederState``;
                 read-only, a new bookmark is yielded instead.
             scouting: Whether the workgraph is in its scouting phase.
+
+        Raises:
+            InvalidFeederStateError: If ``feeder_state`` is not in the shape
+                this feeder stores.
         """
         ...
