@@ -224,6 +224,7 @@ nav:
           - New settings: dev/how-to/add-a-setting.md
           - Add a test: dev/how-to/add-a-test.md
           - Test against changes in diracx-charts: dev/how-to/test-changes-in-diracx-charts.md
+          - Use Journalled Counters: dev/how-to/use-journalled-counters.md
         - Extend DiracX:
           - dev/how-to/extend-diracx/index.md
         - Develop legacy DIRAC: dev/how-to/develop-legacy-dirac.md
