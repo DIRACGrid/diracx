@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
 
 __all__ = [
@@ -12,6 +14,7 @@ __all__ = [
     "IAMServerError",
     "InputStatusConflictError",
     "InvalidCredentialsError",
+    "InvalidFeederStateError",
     "InvalidParcelTransitionError",
     "InvalidQueryError",
     "InvalidWorkgraphError",
@@ -233,6 +236,23 @@ class InputStatusConflictError(DiracError):
         self.transformation_id = transformation_id
         super().__init__(
             f"Inputs of transformation {transformation_id} changed status"
+            + (f" ({detail})" if detail else "")
+        )
+
+
+class InvalidFeederStateError(DiracError):
+    """A stored feeder bookmark that the feeder cannot read (DX-ADR-006).
+
+    Feeders raise it when ``FeederState`` is not in the shape they store.
+
+    Attributes:
+        feeder_state: The bookmark as stored.
+    """
+
+    def __init__(self, feeder_state: Mapping[str, Any], detail: str = ""):
+        self.feeder_state = feeder_state
+        super().__init__(
+            f"Unexpected feeder state {dict(feeder_state)!r}"
             + (f" ({detail})" if detail else "")
         )
 

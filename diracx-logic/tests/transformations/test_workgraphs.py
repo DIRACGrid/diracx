@@ -379,16 +379,6 @@ def test_errors_are_collected():
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture
-async def transformation_db():
-    db = TransformationDB("sqlite+aiosqlite:///:memory:")
-    async with db.engine_context():
-        async with db.engine.begin() as conn:
-            await conn.run_sync(db.metadata.create_all)
-            await db.post_create(conn)
-        yield db
-
-
 async def count(db: TransformationDB, table) -> int:
     return (await db.conn.execute(select(func.count()).select_from(table))).scalar_one()
 

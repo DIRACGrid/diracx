@@ -7,9 +7,12 @@ __all__ = [
     "PACKER_KIND",
     "CompiledWorkgraph",
     "FixedSizePackerArgs",
+    "IntegerFeederArgs",
     "PluginKind",
     "compile_workgraph",
+    "feed_transformation",
     "fixed_size_packer",
+    "integer_feeder",
     "load_plugin",
     "set_parcel_status",
     "start_workgraph",
@@ -17,6 +20,8 @@ __all__ = [
     "validate_plugin_args",
 ]
 
+from .feeders import IntegerFeederArgs, integer_feeder
+from .feeding import feed_transformation
 from .packers import FixedSizePackerArgs, fixed_size_packer
 from .parcels import set_parcel_status
 from .plugins import (
