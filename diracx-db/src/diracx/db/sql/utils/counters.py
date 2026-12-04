@@ -549,12 +549,19 @@ class JournalledCounter:
                 .having(having_clause)
             )
 
-            # Write corrections directly into the journal
-            col_names = list(self.key) + [self.delta_column(m) for m in self.measures]
-            result = await conn.execute(
-                insert(jt).from_select(col_names, corrections_q)
-            )
-            return result.rowcount
+            # Fetch corrections into memory and journal them.
+            # The counters table is small enough to materialise; this
+            # avoids INSERT…SELECT which acquires shared locks on the
+            # source rows under REPEATABLE READ.
+            rows = (await conn.execute(corrections_q)).all()
+            if not rows:
+                return 0
+            delta_cols = [self.delta_column(m) for m in self.measures]
+            deltas = [
+                dict(zip(list(self.key) + delta_cols, row, strict=True)) for row in rows
+            ]
+            await self.journal(conn, deltas)
+            return len(deltas)
 
     async def delete_scope(
         self,

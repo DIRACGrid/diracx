@@ -18,6 +18,7 @@ Without ``--demo-dir`` the MySQL and MariaDB tests are skipped.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import datetime, timezone
 
 import pytest
@@ -1018,15 +1019,16 @@ async def test_delete_scope_waits_for_fold(concurrent_engine, counter, simple_me
     await asyncio.wait_for(delete_task, timeout=10.0)
 
 
-async def test_rebuild_waits_for_uncommitted_writer(
+async def test_rebuild_skips_uncommitted_journal_rows(
     concurrent_engine, counter, items_table
 ):
-    """Rebuild blocks until a writer with uncommitted journal rows commits.
+    """Rebuild's snapshot does not see uncommitted journal rows.
 
-    rebuild()'s INSERT … SELECT acquires shared locks on the journal
-    rows it reads, which conflicts with the writer's exclusive locks on
-    uncommitted inserts.  Once the writer commits, rebuild sees the
-    complete journal and produces correct corrections.
+    Under REPEATABLE READ the SELECT that computes corrections uses a
+    consistent snapshot, so uncommitted journal inserts from another
+    transaction are invisible.  This means rebuild produces corrections
+    based only on committed state — the uncommitted rows are neither
+    double-counted nor lost (they will be visible to a later rebuild).
     """
     ct = counter.counters_table
     now = datetime.now(tz=timezone.utc)
@@ -1037,7 +1039,6 @@ async def test_rebuild_waits_for_uncommitted_writer(
                     [{"ItemID": 1, "GroupID": 1, "Status": "New", "Size": 10}]
                 )
             )
-            # Counter matches source — no drift yet
             await conn.execute(
                 insert(ct).values(
                     GroupID=1, Status="New", Count=1, Bytes=10, UpdatedAt=now
@@ -1058,28 +1059,37 @@ async def test_rebuild_waits_for_uncommitted_writer(
         )
     ]
 
-    async with concurrent_engine.connect() as writer:
-        async with writer.begin():
-            # Writer journals +5 Count / +50 Bytes but doesn't commit
-            await counter.journal(
-                writer,
-                [{"GroupID": 1, "Status": "New", "CountDelta": 5, "BytesDelta": 50}],
-            )
+    writer_started = asyncio.Event()
 
-            # Rebuild should block on the writer's journal row locks
-            rebuild_task = asyncio.create_task(
-                counter.rebuild(concurrent_engine, counted, scope={"GroupID": 1})
-            )
+    async def writer_holds_uncommitted():
+        async with concurrent_engine.connect() as writer:
+            async with writer.begin():
+                await counter.journal(
+                    writer,
+                    [
+                        {
+                            "GroupID": 1,
+                            "Status": "New",
+                            "CountDelta": 5,
+                            "BytesDelta": 50,
+                        }
+                    ],
+                )
+                writer_started.set()
+                # Hold the transaction open while rebuild runs
+                await asyncio.sleep(5)
 
-            done, _ = await asyncio.wait({rebuild_task}, timeout=1.0)
-            assert not done, "rebuild should be blocked on writer's journal locks"
+    writer_task = asyncio.create_task(writer_holds_uncommitted())
+    await writer_started.wait()
 
-        # Writer commits here — rebuild unblocks
+    # Rebuild sees: source=(1,10), counter=(1,10), journal=(empty in snapshot)
+    # No drift → no corrections
+    n = await counter.rebuild(concurrent_engine, counted, scope={"GroupID": 1})
+    assert n == 0, "rebuild should not see uncommitted journal rows"
 
-    # Rebuild sees: source=(1,10), counter=(1,10), journal=(+5,+50)
-    # Correction: (1,10) - (1,10) - (5,50) = (-5,-50)
-    n = await asyncio.wait_for(rebuild_task, timeout=10.0)
-    assert n == 1
+    writer_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await writer_task
 
 
 async def test_read_consistency_across_fold(concurrent_engine, counter):
