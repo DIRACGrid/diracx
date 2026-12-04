@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, insert, select
 from uuid_utils import UUID, uuid7
 
+from diracx.core.exceptions import ConfigurationError
 from diracx.core.models.transformation import (
     FeederInput,
     InputStatus,
@@ -279,7 +280,7 @@ async def test_materialise_rejects_invalid_batch_size(
 async def test_materialise_rejects_unknown_yield_type(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
-    with pytest.raises(TypeError, match="unsupported feeder yield type"):
+    with pytest.raises(ConfigurationError, match="unsupported type: str"):
         await materialise_feeder_yields(
             transformation_id,
             _aiter(["not-a-proposal"]),

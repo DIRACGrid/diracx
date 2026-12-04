@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue, PositiveInt
 
+from diracx.core.exceptions import InvalidFeederStateError
 from diracx.core.models.transformation import (
     Feeder,
     FeederInput,
@@ -54,12 +55,13 @@ async def integer_feeder(
         exhausted, only ``NoMoreFeederInputs``.
 
     Raises:
-        ValueError: If the stored bookmark is not of the expected shape.
+        InvalidFeederStateError: If the stored bookmark is not of the expected
+            shape.
     """
     next_seed = feeder_state.get("next_seed", 0)
     # bool is a subclass of int, but not a seed
     if not isinstance(next_seed, int) or isinstance(next_seed, bool):
-        raise ValueError(f"Unexpected bookmark: {feeder_state!r}")
+        raise InvalidFeederStateError(feeder_state, "'next_seed' is not an integer")
     if next_seed >= feeder_args.max_count:
         yield NoMoreFeederInputs()
         return

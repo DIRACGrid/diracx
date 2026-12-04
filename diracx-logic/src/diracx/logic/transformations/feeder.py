@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterable
 from typing import Any
 
+from diracx.core.exceptions import ConfigurationError
 from diracx.core.models.transformation import (
     FeederInput,
     FeederProposal,
@@ -72,7 +73,8 @@ async def materialise_feeder_yields(
             Must be >= 1.
 
     Raises:
-        TypeError: If the iterable yields an unsupported type.
+        ConfigurationError: If the feeder yields something other than a
+            ``FeederProposal``, which breaks the feeder contract.
         ValueError: If ``input_batch_size`` is < 1.
     """
     if input_batch_size < 1:
@@ -110,7 +112,9 @@ async def materialise_feeder_yields(
             )
             return
 
-        raise TypeError(f"unsupported feeder yield type: {type(item).__name__}")
+        raise ConfigurationError(
+            f"Feeder yielded an unsupported type: {type(item).__name__}"
+        )
 
     # Remainder without a trailing SetFeederState / NoMoreFeederInputs: persist.
     # Bookmark may lag; InputHash dedup covers a later re-yield.
