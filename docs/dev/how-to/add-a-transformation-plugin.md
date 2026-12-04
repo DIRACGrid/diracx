@@ -65,13 +65,14 @@ A feeder yields three kinds of proposal:
 - `SetFeederState` stores a new bookmark, at the latest together with the inputs yielded before it. Inputs may be committed earlier, in batches, so after a restart the feeder can yield some of them again; the core drops those duplicates. Yield a bookmark after each batch so that a restart repeats as little as possible.
 - `NoMoreFeederInputs` signals that the source is exhausted. The core disables the feeder and stops reading from the generator.
 
-`feeder_state` is the last bookmark the feeder stored. It is read-only: to change it, yield a `SetFeederState`. Its content is whatever JSON the feeder stored, so check its shape before using it.
+`feeder_state` is the last bookmark the feeder stored. It is read-only: to change it, yield a `SetFeederState`. Its content is whatever JSON the feeder stored, so check its shape before using it, and raise `InvalidFeederStateError` if it is not one your feeder writes.
 
 ```python
 from collections.abc import AsyncGenerator, Mapping
 
 from pydantic import JsonValue
 
+from diracx.core.exceptions import InvalidFeederStateError
 from diracx.core.models.transformation import (
     FeederInput,
     FeederProposal,
@@ -89,7 +90,7 @@ async def seed_feeder(
     next_seed = feeder_state.get("next_seed", 0)
     # bool is a subclass of int, but not a seed
     if not isinstance(next_seed, int) or isinstance(next_seed, bool):
-        raise ValueError(f"Unexpected bookmark: {feeder_state!r}")
+        raise InvalidFeederStateError(feeder_state, "'next_seed' is not an integer")
     target = feeder_args.scouting_count if scouting else feeder_args.max_count
 
     for seed in range(next_seed, target):
