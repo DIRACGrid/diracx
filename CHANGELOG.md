@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/DIRACGrid/diracx/compare/v0.8.0...v0.9.0) (2026-12-03)
+
+
+### Features
+
+* allow to configure the sqlalchemy connection pool size and fix its handling ([#1090](https://github.com/DIRACGrid/diracx/issues/1090)) ([e2ef3b9](https://github.com/DIRACGrid/diracx/commit/e2ef3b98cdd3f019c4b61162ca27dbb35a7ab0ba))
+* **db:** split long IN lists into chunks ([#1176](https://github.com/DIRACGrid/diracx/issues/1176)) ([10a0164](https://github.com/DIRACGrid/diracx/commit/10a01645d6fda8835ad5805d7e4925bb3bd9f8f3))
+* **logic:** plugins contract for feeders/packers ([#1186](https://github.com/DIRACGrid/diracx/issues/1186)) ([41edf65](https://github.com/DIRACGrid/diracx/commit/41edf6576d6c9538c89d83b89d2c65c79f4f59e4))
+
+
+### Bug Fixes
+
+* **gubbins:** make the Trivial packer follow the plugin contract ([#1262](https://github.com/DIRACGrid/diracx/issues/1262)) ([3d1c72b](https://github.com/DIRACGrid/diracx/commit/3d1c72bc024ce3358e58581fed81769f1d3f69a4))
+
 ## [0.8.0](https://github.com/DIRACGrid/diracx/compare/v0.7.0...v0.8.0) (2026-12-01)
 
 
