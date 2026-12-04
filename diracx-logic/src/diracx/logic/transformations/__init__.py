@@ -10,18 +10,18 @@ __all__ = [
     "IntegerFeederArgs",
     "PluginKind",
     "compile_workgraph",
+    "feed_transformation",
     "fixed_size_packer",
     "integer_feeder",
     "load_plugin",
-    "materialise_feeder_yields",
     "set_parcel_status",
     "start_workgraph",
     "submit_workgraph",
     "validate_plugin_args",
 ]
 
-from .feeder import materialise_feeder_yields
 from .feeders import IntegerFeederArgs, integer_feeder
+from .feeding import feed_transformation
 from .packers import FixedSizePackerArgs, fixed_size_packer
 from .parcels import set_parcel_status
 from .plugins import (

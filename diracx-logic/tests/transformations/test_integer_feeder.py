@@ -21,9 +21,9 @@ from diracx.db.sql.transformation.schema import Inputs, Ownership, Transformatio
 from diracx.logic.transformations import (
     FEEDER_KIND,
     IntegerFeederArgs,
+    feed_transformation,
     integer_feeder,
     load_plugin,
-    materialise_feeder_yields,
     validate_plugin_args,
 )
 from diracx.logic.transformations.feeders import integer as integer_module
@@ -200,7 +200,7 @@ async def test_integer_feeder_materialises_and_disables(
         feeder_state=columns["feeder_state"] or {},
         scouting=False,
     )
-    await materialise_feeder_yields(transformation_id, yields, transformation_db)
+    await feed_transformation(transformation_id, yields, transformation_db)
 
     async with transformation_db as db:
         count = await db.conn.scalar(
