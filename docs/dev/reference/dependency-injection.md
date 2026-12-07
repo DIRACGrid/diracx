@@ -241,8 +241,7 @@ from my_extension.db.sql import MyCustomDB
 
 
 @router.get("/my-data")
-async def get_data(db: MyCustomDB) -> dict:
-    ...
+async def get_data(db: MyCustomDB) -> dict: ...
 ```
 
 ## Complete example

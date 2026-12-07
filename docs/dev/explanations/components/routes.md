@@ -70,8 +70,7 @@ from diracx.core.settings import AuthSettings
 
 
 @router.get("/openid-configuration")
-async def get_openid_configuration(settings: AuthSettings):
-    ...
+async def get_openid_configuration(settings: AuthSettings): ...
 ```
 
 ### User Info
@@ -82,8 +81,7 @@ To retrieve information about the current user, depend on `AuthorizedUserInfo`.
 @router.get("/userinfo")
 async def userinfo(
     user_info: Annotated[AuthorizedUserInfo, Depends(verify_dirac_access_token)],
-):
-    ...
+): ...
 ```
 
 ```
@@ -98,8 +96,7 @@ To extract information from the central DIRAC configuration:
 
 ```python
 @router.post("/summary")
-async def summary(config: Annotated[Config, Depends(ConfigSource.create)]):
-    ...
+async def summary(config: Annotated[Config, Depends(ConfigSource.create)]): ...
 ```
 
 The `Config` object is cached efficiently between requests and automatically refreshed. It is strongly typed and immutable for the duration of a request.
@@ -117,8 +114,7 @@ from diracx.db.sql import JobDB, JobLoggingDB
 
 
 @router.delete("/{job_id}")
-async def delete_single_job(job_db: JobDB, job_logging_db: JobLoggingDB):
-    ...
+async def delete_single_job(job_db: JobDB, job_logging_db: JobLoggingDB): ...
 ```
 
 There are advanced and uncommon scenarios where committing a transaction is necessary even when returning an error response (e.g., revoking tokens in the database and returning an error to a potentially malicious user). In such cases, explicitly committing the transaction before raising an exception is crucial. Without this explicit commit, the intended changes would be rolled back along with the transaction, leading to unintended consequences:
@@ -154,8 +150,7 @@ from diracx.db.os import JobParametersDB
 
 
 @router.post("/search", responses=EXAMPLE_RESPONSES)
-async def search(job_parameters_db: JobParametersDB):
-    ...
+async def search(job_parameters_db: JobParametersDB): ...
 ```
 
 ## Permission Management
@@ -196,8 +191,7 @@ from .access_policies import open_access
 
 @open_access
 @router.get("/")
-async def serve_config():
-    ...
+async def serve_config(): ...
 ```
 
 Implementing a new `AccessPolicy` is done by:

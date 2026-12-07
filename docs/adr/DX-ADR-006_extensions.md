@@ -60,8 +60,7 @@ A bookmark is allowed to be approximate, and the shape depends on the feeder:
 The misses are caught by a **reconciliation action** in the transformation's `Finalizing` list: it re-evaluates the query with no bookmark and fails if anything is missing, so an approximate bookmark costs a full pass once per workgraph rather than correctness. The action reports what is missing and does not repair it. Recovering a miss is an operator's work: each one is its own special case in practice, and automating the repair inside the loop is what DIRAC showed to be difficult.
 
 ```python
-class ExampleFeederArgs(BaseModel):
-    ...
+class ExampleFeederArgs(BaseModel): ...
 
 
 class Input:
@@ -77,8 +76,7 @@ class SetFeederState:
     state: dict[str, JSONSerializable]
 
 
-class NoMoreInputs:
-    ...
+class NoMoreInputs: ...
 
 
 def example_feeder(
@@ -89,8 +87,7 @@ def example_feeder(
     # remaining arguments are injected
     config: Config,
     bk_db: BookkeepingDB,
-) -> Generator[Input | FileInput | SetFeederState | NoMoreInputs, None, None]:
-    ...
+) -> Generator[Input | FileInput | SetFeederState | NoMoreInputs, None, None]: ...
 ```
 
 - `feeder_args` is the transformation's `FeederArgs` column, validated against the feeder's own model. The column is written from the `dirac:Feeder` hint at submission and can be changed later by the `ScoutingToApproving` hook and the `Active` hook. It is validated for the phase the document implies as well as against the model, so that arguments valid outside a scout and contradictory inside one are refused at submission rather than at the first sweep: the `SamplingFraction` below stays the plugin's own guard, and the submission check is what stops a document reaching it.
@@ -167,8 +164,7 @@ The watermark is the time the query *started*, not the time it finished, and it 
 The packer decides when and how `Unassigned` inputs become parcels, and nothing else. One invocation receives a stream of claimed `Unassigned` rows (`FOR UPDATE SKIP LOCKED`, excluding rows whose `DelayedUntil` has not passed), the transformation's packer arguments, and enough context to decide whether to wait for more input. It yields proposals as a generator, so memory stays bounded for transformations with millions of inputs and the core can commit in batches.
 
 ```python
-class ExamplePackerArgs(BaseModel):
-    ...
+class ExamplePackerArgs(BaseModel): ...
 
 
 class ComputeParcel:
@@ -216,8 +212,7 @@ def example_packer(
     # remaining arguments are injected
     config: Config,
     bk_db: BookkeepingDB,
-) -> Generator[DataParcel | ComputeParcel | BadInput | DelayInput, None, None]:
-    ...
+) -> Generator[DataParcel | ComputeParcel | BadInput | DelayInput, None, None]: ...
 ```
 
 - A `ComputeParcel` or `DataParcel` becomes a parcel row, its facet row, the `ParcelInputs` links, the journal rows, and the `Assigned` transition of its inputs, all in one transaction (DX-ADR-004). The requirements of a compute parcel are merged over the transformation's template and stored content-addressed. The request of a data parcel is what the data backend hands to the request system, and its `deltas` are the storage elements it acts on and the signed files and bytes it costs each of them: the packer states all of it rather than leaving the core to parse an RMS body whose vocabulary DX-ADR-008 already wants to replace. It states the two counts rather than letting the core derive them from the parcel's inputs because only the packer knows whether several of those inputs are masks of one file, which would be counted once each way. Each delta becomes a `DataParcelDeltas` row and a data-counter journal row, the core routing it by its sign into the added or the freed columns (DX-ADR-004), so a parcel replicating to three destinations counts against all three and one that removes counts against what it frees.
@@ -317,8 +312,7 @@ class Operation:
 A **decision** is the fate of one `Failed` input: back to `Unassigned`, to `Problematic`, or split into children.
 
 ```python
-class ToUnassigned:
-    ...
+class ToUnassigned: ...
 
 
 class ToProblematic:
@@ -339,16 +333,14 @@ Runs periodically while the workgraph is `Scouting` and decides whether enough h
 The hook may also climb a ladder rather than run one sample: submit a handful of parcels, and once they have run extend the feeders to the next stage, up to the last, at which it accepts. Accepting is also how the hook reports a scout in trouble. Once enough of the sample has failed it accepts at once, knowing that `CheckSuccessRate` will fail: the workgraph moves to `ApprovingBlocked`, which is the one place an operator looks, and a scout still running is plainly `Scouting`. For that to be a guarantee rather than a hope, the hook and the check judge one threshold, a failure rate with a minimum sample, read from one configuration value. The rate is by input fate, the inputs set aside as `Problematic` over those that have settled, so that a failure `HandleFailedInput` retries into a success is not counted and an input still in flight counts neither way.
 
 ```python
-class Accept:
-    ...
+class Accept: ...
 
 
 def scouting_to_approving(
     *,
     transformations: list[Transformation],
     config: Config,
-) -> Accept | dict[UUID, Operation]:
-    ...
+) -> Accept | dict[UUID, Operation]: ...
 ```
 
 #### The workgraph's `Active` hook
@@ -363,8 +355,7 @@ def active_hook(
     input_overviews: dict[UUID, dict[Status, int]],
     config: Config,
     bk_db: BookkeepingDB,
-) -> dict[UUID, Operation]:
-    ...
+) -> dict[UUID, Operation]: ...
 ```
 
 The task that polls a workgraph in `Active` does four things in order:
@@ -390,8 +381,7 @@ def example_active_hook(
     transformation: Transformation,
     input_overview: dict[Status, int],
     config: Config,
-) -> Operation | None:
-    ...
+) -> Operation | None: ...
 ```
 
 #### `HandleFailedInput`
@@ -404,8 +394,7 @@ def example_handle_failed_input(
     input: Input,
     parcel: Parcel,
     config: Config,
-) -> Decision:
-    ...
+) -> Decision: ...
 ```
 
 There is no hook for a failed parcel. What became of each input of a parcel is read from the job's **status report**, an output the CWL document marks for the purpose (DX-ADR-007). The core moves an input reported `SUCCESS` to `Processed`, and an input reported `FAILURE` to `Failed` with its `ErrorCount` incremented, which is where this hook sees it. For an input reported `SPLIT` the core inserts the portions the report lists as succeeded as `Processed` children claimed by a born-`Done` recovery parcel, and the rest as `Unassigned` children (DX-ADR-005). The children are written in the report in the shape the feeder yields, `Input` or `FileInput`, the same shape `SplitInto` uses.
@@ -428,8 +417,7 @@ def check_success_rate(
     transformations: list[Transformation],
     args: CheckSuccessRateArgs,
     config: Config,
-) -> ActionResult:
-    ...
+) -> ActionResult: ...
 ```
 
 #### `Approving` actions

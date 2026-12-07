@@ -45,7 +45,10 @@ repos:
       - id: mypy
         additional_dependencies:
           - pydantic
-          - sqlalchemy
+          # The project requires SQLAlchemy >= 2.1 (whose Select/Row typing is
+          # variadic); pin it so the hook env cannot resolve an older version
+          # with incompatible typing.
+          - sqlalchemy>=2.1
           - types-PyYAML
           - types-cachetools
           - types-requests
@@ -77,11 +80,11 @@ repos:
         exclude: (pixi\.lock|docs/assets/js/vendor/.*)$
 
   - repo: https://github.com/adamchainz/blacken-docs
-    rev: 1.20.0
+    rev: 1.21.0
     hooks:
       - id: blacken-docs
         additional_dependencies:
-          - black==22.12.0
+          - black==26.12.0
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: v1.33.1
