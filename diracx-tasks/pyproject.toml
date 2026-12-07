@@ -48,6 +48,8 @@ DummyComputeBackendMonitorTask = "diracx.tasks.transformations:DummyComputeBacke
 DummyComputeBackendTask = "diracx.tasks.transformations:DummyComputeBackendTask"
 PackTransformationTask = "diracx.tasks.transformations:PackTransformationTask"
 PackerSweepTask = "diracx.tasks.transformations:PackerSweepTask"
+FeedTransformationTask = "diracx.tasks.transformations:FeedTransformationTask"
+FeederSweepTask = "diracx.tasks.transformations:FeederSweepTask"
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]

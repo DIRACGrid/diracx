@@ -5,6 +5,8 @@ __all__ = [
     "DummyComputeBackendTask",
     "PackTransformationTask",
     "PackerSweepTask",
+    "FeedTransformationTask",
+    "FeederSweepTask",
 ]
 
 from .dummy_compute_backend import (
@@ -12,3 +14,4 @@ from .dummy_compute_backend import (
     DummyComputeBackendTask,
 )
 from .packer import PackerSweepTask, PackTransformationTask
+from .feeder import FeederSweepTask, FeedTransformationTask

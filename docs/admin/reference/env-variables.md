@@ -490,3 +490,19 @@ Maximum number of parcels the monitor claims in one run.
 *Optional*, default value: `5`
 
 Simulated run time between a parcel's submission and its completion.
+
+## FeederSettings
+
+Settings controlling the transformation feeders.
+
+### `DIRACX_TASKS_FEEDER_ENABLED`
+
+*Optional*, default value: `False`
+
+Whether the feeder sweep is scheduled automatically.
+
+### `DIRACX_TASKS_FEEDER_INTERVAL_SECONDS`
+
+*Optional*, default value: `60`
+
+How often the sweep schedules a feeder run for each feedable transformation.
