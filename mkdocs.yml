@@ -266,6 +266,7 @@ nav:
               - Dummy compute backend: dev/explanations/tasks/dummy-compute-backend.md
           - Transformation System:
               - Packer: dev/explanations/transformation-system/packer.md
+              - Feeders: dev/explanations/transformation-system/feeder.md
       - Frontend:
           - CLI:
               - API: dev/explanations/components/api.md
