@@ -125,12 +125,10 @@ class BaseLock:
         self.key = key
 
     @abstractmethod
-    async def acquire(self, conn):
-        ...
+    async def acquire(self, conn): ...
 
     @abstractmethod
-    async def release(self, conn):
-        ...
+    async def release(self, conn): ...
 ```
 
 #### Limiters
