@@ -300,6 +300,28 @@ def test_entries_running_one_another_too_deeply():
     assert errors_of(document) == ["the document is nested too deeply to be read"]
 
 
+def deeper(value: Any, levels: int) -> Any:
+    for _ in range(levels):
+        value = {"a": value}
+    return value
+
+
+def test_a_document_nested_too_deeply_is_refused():
+    """Refused before anything is stored, whatever the database's limit."""
+    document = simulation()
+    main_of(document)["inputs"][0]["default"] = deeper("x", 40)
+    (error,) = errors_of(document)
+    assert "levels deep, more than the 30 accepted" in error
+
+
+def test_hints_nested_too_deeply_are_refused():
+    """They are in the document, so its bound covers them."""
+    document = simulation()
+    main_of(document)["hints"][0]["deep"] = deeper("x", 40)
+    (error,) = errors_of(document)
+    assert "levels deep, more than the 30 accepted" in error
+
+
 def test_packed_without_main():
     document = simulation()
     main_of(document)["id"] = "#workgraph"

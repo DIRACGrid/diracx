@@ -55,9 +55,16 @@ its own store before `check_self_contained`.
 `check_self_contained` does not rely on the document having been validated
 as CWL, so it also refuses one that does not have the shape of a packed
 document, such as a `$graph` that is not a list of processes or `steps` that
-are not a list or map of objects, and one nested too deeply to be read.
-Inline `run` bodies may nest 32 deep: real documents nest a handful, as
-deep as their files run one another (three for MCSimulation).
+are not a list or map of objects.
+
+It refuses a document nested more than 30 levels deep (`MAX_JSON_DEPTH`,
+counted as MySQL's `JSON_DEPTH` counts it), before anything reads it further.
+Every stored row is the document or a part of it, and the databases refuse
+deeper JSON at different depths: MariaDB from 32 levels, MySQL beyond 100.
+Real processes nest about 10 deep. The bound also keeps every walk over the
+document within the stack. An inline `run` body is three levels below the
+step running it, so it leaves room for a handful of them, as deep as their
+files run one another (three for MCSimulation).
 
 Then `decompose` hashes each process with `diracx.core.hashing.hash_json`, as
 submitted, except that each step's `run` is replaced by the identity of the
