@@ -19,15 +19,7 @@ Everything else (user identity, group, properties) is re-derived from the [confi
 
 ### `DeviceFlows`
 
-One row per in-flight [OAuth2 device authorization flow](https://datatracker.ietf.org/doc/html/rfc8628) (CLI logins):
-
-| Column                              | Content                                                                                                           |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `UserCode`                          | 8-character code the user types in the browser (vowel-free alphabet, per the RFC) — primary key                   |
-| `DeviceCode`                        | **Hash** of the code the client polls with (unique)                                                               |
-| `Status`                            | `PENDING` → `READY` → `DONE`, or `ERROR`                                                                          |
-| `ClientID`, `Scope`, `CreationTime` | What the client asked for, and when                                                                               |
-| `IDToken`                           | Claims received from the external IdP once the user has authenticated, until they are exchanged for DiracX tokens |
+One row per in-flight [OAuth2 device authorization flow](https://datatracker.ietf.org/doc/html/rfc8628) (CLI logins)
 
 ### `AuthorizationFlows`
 
