@@ -80,10 +80,10 @@ async def feed_transformation(
 
     Raises:
         TransformationNotFoundError: If no transformation has this ID.
-        ConfigurationError: If the feeder plugin cannot be loaded, the
-            transformation's feeder arguments do not match its model, or the
-            feeder yields something other than a proposal.
+        ConfigurationError: If the feeder plugin cannot be loaded, or the
+            transformation's feeder arguments do not match its model.
         InvalidFeederStateError: If the feeder cannot read its stored bookmark.
+        TypeError: If the feeder yields something other than a proposal.
     """
     async with transformation_db:
         transformation = await transformation_db.get_transformation(transformation_id)
@@ -181,7 +181,7 @@ async def write_feeder_proposals(
             Must be >= 1.
 
     Raises:
-        ConfigurationError: If the feeder yields something other than a
+        TypeError: If the feeder yields something other than a
             ``FeederProposal``, which breaks the feeder contract.
         ValueError: If ``input_batch_size`` is < 1.
     """
@@ -191,38 +191,33 @@ async def write_feeder_proposals(
     pending: list[FeederInput] = []
 
     async for item in proposals:
-        if isinstance(item, FeederInput):
-            # Flush a full chunk only once more inputs follow, so a
-            # SetFeederState right after it commits in the same transaction
-            if len(pending) >= input_batch_size:
-                await _commit_batch(transformation_db, transformation_id, pending)
+        match item:
+            case FeederInput():
+                # Flush a full chunk only once more inputs follow, so a
+                # SetFeederState right after it commits in the same transaction
+                if len(pending) >= input_batch_size:
+                    await _commit_batch(transformation_db, transformation_id, pending)
+                    pending = []
+                pending.append(item)
+            case SetFeederState():
+                await _commit_batch(
+                    transformation_db,
+                    transformation_id,
+                    pending,
+                    feeder_state=item.state,
+                    update_feeder_state=True,
+                )
                 pending = []
-            pending.append(item)
-            continue
-
-        if isinstance(item, SetFeederState):
-            await _commit_batch(
-                transformation_db,
-                transformation_id,
-                pending,
-                feeder_state=item.state,
-                update_feeder_state=True,
-            )
-            pending = []
-            continue
-
-        if isinstance(item, NoMoreFeederInputs):
-            await _commit_batch(
-                transformation_db,
-                transformation_id,
-                pending,
-                feeder_enabled=False,
-            )
-            return
-
-        raise ConfigurationError(
-            f"Feeder yielded an unsupported type: {type(item).__name__}"
-        )
+            case NoMoreFeederInputs():
+                await _commit_batch(
+                    transformation_db,
+                    transformation_id,
+                    pending,
+                    feeder_enabled=False,
+                )
+                return
+            case _:
+                raise TypeError(f"Feeder yielded {item!r}, not a proposal")
 
     # Remainder without a trailing SetFeederState / NoMoreFeederInputs: persist.
     # Bookmark may lag; InputHash dedup covers a later re-yield.

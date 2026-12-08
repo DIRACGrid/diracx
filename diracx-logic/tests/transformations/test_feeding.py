@@ -290,7 +290,7 @@ async def test_write_rejects_invalid_batch_size(
 async def test_write_rejects_unknown_yield_type(
     transformation_db: TransformationDB, transformation_id: UUID
 ):
-    with pytest.raises(ConfigurationError, match="unsupported type: str"):
+    with pytest.raises(TypeError, match="not a proposal"):
         await write_feeder_proposals(
             transformation_db,
             transformation_id,

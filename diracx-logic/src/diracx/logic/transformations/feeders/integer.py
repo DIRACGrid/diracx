@@ -17,7 +17,9 @@ from diracx.core.models.transformation import (
     SetFeederState,
 )
 
-from ..feeding import DEFAULT_INPUT_BATCH_SIZE
+# Seeds issued between two stored bookmarks. This is how much a restart
+# repeats at worst, and is unrelated to how many inputs the core commits at once.
+BOOKMARK_INTERVAL = 1000
 
 
 class IntegerFeederArgs(PluginArgs):
@@ -39,7 +41,7 @@ async def integer_feeder(
     """Yield consecutive integer seeds until ``max_count`` is reached.
 
     The bookmark is ``next_seed``: the next integer to issue. It is stored
-    every ``DEFAULT_INPUT_BATCH_SIZE`` seeds, so a run interrupted half way
+    every ``BOOKMARK_INTERVAL`` seeds, so a run interrupted half way
     through a large range resumes close to where it stopped.
 
     Args:
@@ -50,7 +52,7 @@ async def integer_feeder(
 
     Yields:
         ``FeederInput`` proposals with a ``SetFeederState`` after every
-        multiple of ``DEFAULT_INPUT_BATCH_SIZE``, a final ``SetFeederState``,
+        multiple of ``BOOKMARK_INTERVAL``, a final ``SetFeederState``,
         then ``NoMoreFeederInputs`` once the range is covered. If already
         exhausted, only ``NoMoreFeederInputs``.
 
@@ -70,7 +72,7 @@ async def integer_feeder(
         yield FeederInput(descriptor={"seed": seed})
         issued = seed + 1
         # The final bookmark below covers the end of the range
-        if issued % DEFAULT_INPUT_BATCH_SIZE == 0 and issued < feeder_args.max_count:
+        if issued % BOOKMARK_INTERVAL == 0 and issued < feeder_args.max_count:
             yield SetFeederState(state={"next_seed": issued})
     yield SetFeederState(state={"next_seed": feeder_args.max_count})
     yield NoMoreFeederInputs()

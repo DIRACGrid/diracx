@@ -127,10 +127,10 @@ async def test_integer_feeder_already_exhausted():
     ],
     ids=["from-start", "resumed"],
 )
-async def test_integer_feeder_bookmarks_every_batch(
+async def test_integer_feeder_bookmarks_every_interval(
     monkeypatch, next_seed, max_count, expected
 ):
-    monkeypatch.setattr(integer_module, "DEFAULT_INPUT_BATCH_SIZE", 2)
+    monkeypatch.setattr(integer_module, "BOOKMARK_INTERVAL", 2)
 
     def describe(item):
         if isinstance(item, FeederInput):
