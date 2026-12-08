@@ -186,7 +186,8 @@ Refresh tokens are long-lived credentials used to obtain new access tokens witho
 Key characteristics of refresh tokens in DiracX:
 
 - **Long-lived**: Valid for extended periods (e.g., days) to minimize user re-authentication
-- **Rotation**: New refresh tokens are often issued when refreshing access tokens
+- **Rotation**: A new refresh token is issued on *every* refresh, and the previous one is revoked at the same time. The only exception are tokens originating from the [legacy exchange](#legacy-exchange), which are reused until they expire (see [Rotation and lifetime](#rotation-and-lifetime))
+- **Hard deadline**: A chain of rotated tokens can never outlive the original token issued at interactive login (see [Rotation and lifetime](#rotation-and-lifetime))
 - **Secure storage**: Should be stored securely on the client side
 - **Revocation**: Can be revoked if compromised or when the user logs out
 
@@ -198,7 +199,7 @@ sequenceDiagram
 
   Note over C,DX: Access token has expired
   C->>DX: POST /token<br/>(grant_type=refresh_token,<br/>refresh_token=...)
-  DX-->>C: New access token + refresh token (optional)
+  DX-->>C: New access token + new refresh token
   Note over C: Client can now make<br/>authenticated requests
   C->>DX: API request with new access token
   DX-->>C: API response
@@ -206,8 +207,20 @@ sequenceDiagram
 
 1. The client detects that its access token has expired.
 2. The client sends a POST request to the `/token` endpoint with the refresh token.
-3. DiracX validates the refresh token and generates a new access token. If token rotation is enabled, DiracX also generates a new refresh token.
-4. The client can now make authenticated API requests using the new access token. If a new refresh token was returned it MUST be used for future refreshes as the previous token will have been revoked.
+3. DiracX validates the refresh token and generates a new access token. For normally issued refresh tokens, rotation always applies: the presented token is revoked and a replacement refresh token is generated. Refresh tokens originating from the [legacy exchange](#legacy-exchange) are the exception: they are reused and only an access token is returned.
+4. The client can now make authenticated API requests using the new access token. When a new refresh token was returned it MUST replace the one stored by the client, as the previous token has been revoked.
+
+### Rotation and lifetime
+
+Refresh token rotation is not optional: every successful `refresh_token` grant revokes the presented refresh token and issues a replacement (the legacy exchange exception aside). This has two important consequences.
+
+**Theft detection.** Because the legitimate client always receives a replacement, a revoked refresh token should never be presented again. If a revoked token is nonetheless presented, DiracX assumes it has been stolen and replayed, and revokes *all* refresh tokens belonging to that subject. The user must then re-authenticate interactively (device or authorization code flow). This is the recommended practice from [RFC 6749 section 10.4](https://datatracker.ietf.org/doc/html/rfc6749#section-10.4).
+
+**The lifetime of a chain is fixed at login.** A rotated refresh token does **not** get a fresh validity window: its expiry is its creation time plus the *remaining* lifetime of the token it replaces. Rotation therefore moves the credential, not the deadline — no matter how actively a client refreshes, the chain ends when the original refresh token (issued at interactive login and valid for `DIRACX_SERVICE_AUTH_REFRESH_TOKEN_EXPIRE_MINUTES`) would have expired. In other words: a sliding credential, but a non-sliding session deadline.
+
+The only exception is refresh tokens obtained through the [legacy exchange](#legacy-exchange) endpoint: they bypass rotation entirely and are reused until they expire, since legacy DIRAC clients store them inside the proxy file and cannot persist a rotated replacement.
+
+How all of this is persisted — and which information is deliberately *not* stored — is described in [AuthDB internals](../../dev/explanations/authdb-internals.md).
 
 ### ID tokens
 
