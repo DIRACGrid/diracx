@@ -25,13 +25,10 @@ from diracx.core.cwl import (
     entry_identity,
     subgraph,
 )
-from diracx.db.sql.transformation.db import TransformationDB
+from diracx.core.exceptions import ProcessNotFoundError
+from diracx.db.sql import TransformationDB
 
 from .validation import validate_packed
-
-
-class ProcessNotFoundError(LookupError):
-    """A process is not in the store."""
 
 
 class StoredProcess(NamedTuple):
@@ -117,12 +114,13 @@ async def load_process(db: TransformationDB, process_id: bytes) -> StoredProcess
         The packed document and the entry to run.
 
     Raises:
-        ProcessNotFoundError: If the process is not stored.
+        diracx.core.exceptions.ProcessNotFoundError: If the process is not
+            stored.
         ValueError: If the stored row does not match its identity.
     """
     found = await db.get_processes([process_id])
     if process_id not in found:
-        raise ProcessNotFoundError(process_id.hex())
+        raise ProcessNotFoundError(process_id)
     document = found[process_id]
     component = decompose(document).get(process_id)
     if component is None or component.entry_id is None:

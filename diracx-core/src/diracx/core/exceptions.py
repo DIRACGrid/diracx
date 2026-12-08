@@ -274,6 +274,18 @@ class InvalidParcelTransitionError(DiracError):
         )
 
 
+class ProcessNotFoundError(DiracError):
+    """Raised when a CWL process is not in the process store (DX-ADR-004).
+
+    Attributes:
+        process_id: Identity of the missing process.
+    """
+
+    def __init__(self, process_id: bytes):
+        self.process_id = process_id
+        super().__init__(f"Process {process_id.hex()} not found")
+
+
 class InvalidWorkgraphError(DiracError):
     """A submitted workgraph document that cannot be compiled (DX-ADR-007).
 

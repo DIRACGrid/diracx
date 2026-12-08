@@ -218,6 +218,16 @@ def test_policy_refuses_unknown_hint():
     assert "https://example.org/cwl#Custom hint" in error
 
 
+def test_unknown_requirement_is_refused():
+    """cwl-utils refuses it before check_policy, which refuses it too."""
+    document = simulation()
+    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
+    gauss["requirements"] = [{"class": "https://example.org/cwl#Custom"}]
+    (error,) = errors_of(document)
+    assert "`#gauss.cwl` is not valid" in error
+    assert "the `requirements` field is not valid" in error
+
+
 def test_policy_refuses_oversized_process():
     document = simulation()
     gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
