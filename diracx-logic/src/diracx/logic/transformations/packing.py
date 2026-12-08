@@ -65,9 +65,9 @@ class _Batch:
 
 
 async def pack_transformation(
-    transformation_db: TransformationDB,
     transformation_id: AnyUUID,
     *,
+    transformation_db: TransformationDB,
     flush: bool = False,
     max_inputs: int,
 ) -> PackingSummary:
@@ -82,8 +82,8 @@ async def pack_transformation(
     first would then fail when it writes them.
 
     Args:
-        transformation_db: Database, not entered by the caller.
         transformation_id: The transformation to pack.
+        transformation_db: Database, not entered by the caller.
         flush: Ask the packer to also pack groups it would hold back as too
             small.
         max_inputs: Maximum number of inputs offered to the packer.

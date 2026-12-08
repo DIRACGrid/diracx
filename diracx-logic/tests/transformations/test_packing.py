@@ -139,7 +139,10 @@ async def add_inputs(transformation_db, transformation_id, n: int) -> list[UUID]
 
 async def pack(transformation_db, transformation_id, *, flush=False, max_inputs=100):
     return await pack_transformation(
-        transformation_db, transformation_id, flush=flush, max_inputs=max_inputs
+        transformation_id,
+        transformation_db=transformation_db,
+        flush=flush,
+        max_inputs=max_inputs,
     )
 
 
