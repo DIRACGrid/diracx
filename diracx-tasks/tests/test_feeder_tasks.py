@@ -173,9 +173,10 @@ async def test_feed_skips_a_transformation_no_longer_feedable(
         (ConfigurationError("No feeder named 'Typo'"), False),
         (InvalidFeederStateError({"next_seed": "3"}), False),
         (TransformationNotFoundError(uuid7()), False),
+        (TypeError("Feeder yielded 'oops', not a proposal"), False),
         (RuntimeError("Database went away"), True),
     ],
-    ids=["configuration", "bookmark", "not-found", "transient"],
+    ids=["configuration", "bookmark", "not-found", "bad-yield", "transient"],
 )
 def test_feed_is_retried_only_after_a_transient_error(exception, retried):
     retry_at = FeedTransformationTask.retry_policy.schedule_retry(1, exception)
