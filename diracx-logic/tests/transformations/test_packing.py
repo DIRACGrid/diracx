@@ -39,7 +39,7 @@ from diracx.logic.transformations.packers import (
     FixedSizePackerArgs,
     fixed_size_packer,
 )
-from diracx.logic.transformations.packing import load_packer, pack_transformation
+from diracx.logic.transformations.packing import pack_transformation
 
 PROCESS_ID = b"\x0a" * 32
 TEMPLATE = {"cpu": 1, "platform": "x86_64", "disk": {"scratch_gb": 10, "io": "local"}}
@@ -111,7 +111,9 @@ async def transformation_id(transformation_db: TransformationDB) -> UUID:
 @pytest.fixture
 def use_packer(monkeypatch):
     def use(plugin, args_model=FixedSizePackerArgs):
-        monkeypatch.setattr(packing, "load_packer", lambda name: (plugin, args_model))
+        monkeypatch.setattr(
+            packing, "load_plugin", lambda kind, name: (plugin, args_model)
+        )
 
     use(fixed_size_packer)
     return use
@@ -470,38 +472,3 @@ async def test_data_is_not_supported(transformation_db, transformation_id, use_p
     await set_transformation(transformation_db, kind=TransformationKind.DATA)
     with pytest.raises(NotImplementedError):
         await pack(transformation_db, transformation_id)
-
-
-def test_load_packer_finds_fixed_size():
-    assert load_packer("FixedSize") == (fixed_size_packer, FixedSizePackerArgs)
-
-
-def test_load_packer_unknown():
-    with pytest.raises(ConfigurationError, match="No packer named"):
-        load_packer("DoesNotExist")
-
-
-def test_load_packer_rejects_a_sync_packer(monkeypatch):
-    class EntryPoint:
-        def load(self):
-            def plugin(*, packer_args: FixedSizePackerArgs, inputs, **_):
-                yield from ()
-
-            return plugin
-
-    monkeypatch.setattr(packing, "select_from_extension", lambda **_: [EntryPoint()])
-    with pytest.raises(ConfigurationError, match="async generator function"):
-        load_packer("Sync")
-
-
-def test_load_packer_needs_an_args_model(monkeypatch):
-    class EntryPoint:
-        def load(self):
-            async def plugin(*, packer_args: dict, inputs):
-                yield
-
-            return plugin
-
-    monkeypatch.setattr(packing, "select_from_extension", lambda **_: [EntryPoint()])
-    with pytest.raises(ConfigurationError, match="pydantic model"):
-        load_packer("Untyped")

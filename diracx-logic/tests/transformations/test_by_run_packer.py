@@ -11,17 +11,18 @@ from collections import defaultdict
 from collections.abc import AsyncGenerator, AsyncIterator
 from uuid import UUID
 
-from pydantic import BaseModel, PositiveInt
+from pydantic import PositiveInt
 
 from diracx.core.models.transformation import (
     BadInput,
     ComputeParcel,
     InputStatus,
     PackerInput,
+    PluginArgs,
 )
 
 
-class ByRunPackerArgs(BaseModel):
+class ByRunPackerArgs(PluginArgs):
     group_size: PositiveInt = 10
 
 

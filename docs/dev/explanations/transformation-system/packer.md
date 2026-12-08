@@ -23,11 +23,11 @@ Runs for one transformation must not overlap, and the packer task holds a mutex 
 
 ## The plugin contract
 
-A packer is an asynchronous generator function, called with keyword arguments only:
+A packer is an asynchronous generator function matching the `Packer` Protocol, called with keyword arguments only. [Add a feeder or packer](../../how-to/add-a-transformation-plugin.md) explains how it is loaded and checked.
 
 | Argument         | Type                     | Meaning                                                                               |
 | ---------------- | ------------------------ | ------------------------------------------------------------------------------------- |
-| `packer_args`    | a pydantic model         | The transformation's `PackerArgs`, validated against the annotation of this parameter |
+| `packer_args`    | a `PluginArgs` subclass  | The transformation's `PackerArgs`, validated against the annotation of this parameter |
 | `inputs`         | stream of `PackerInput`  | The claimed inputs, in `InputID` order                                                |
 | `flush`          | `bool`                   | Pack groups that would otherwise be held back as too small                            |
 | `feeder_active`  | `bool`                   | Whether more inputs may still arrive: the transformation has an enabled feeder        |

@@ -8,18 +8,15 @@ inputs of the failed one stay ``Unassigned`` for the next run.
 
 from __future__ import annotations
 
-import inspect
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, get_type_hints
+from typing import Any
 
-from pydantic import BaseModel
 from uuid_utils import uuid7
 
 from diracx.core.exceptions import ConfigurationError
-from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.hashing import hash_json
 from diracx.core.models.transformation import (
     BadInput,
@@ -38,6 +35,8 @@ from diracx.db.sql.transformation.db import (
     NewComputeParcel,
     TransformationDB,
 )
+
+from .plugins import PACKER_KIND, load_plugin
 
 logger = logging.getLogger(__name__)
 
@@ -63,49 +62,6 @@ class _Batch:
 
     def __len__(self) -> int:
         return len(self.parcels) + len(self.problematic) + self.delays
-
-
-# TODO(#1179): once #1186 is merged, replace load_packer and its tests with the
-# shared loader, which also checks the plugin against the Packer protocol, and
-# make the docs example's ByRunPackerArgs a PluginArgs:
-#
-#     from diracx.logic.transformations.plugins import PACKER_KIND, load_plugin
-#
-#     plugin, args_model = load_plugin(PACKER_KIND, transformation["packer"])
-def load_packer(name: str) -> tuple[Callable[..., Any], type[BaseModel]]:
-    """Find a packer plugin and the model of its arguments.
-
-    If both DiracX and the installed extension register a packer under
-    ``name``, the extension's is used, so an extension can replace a packer
-    shipped by DiracX. The arguments model is the annotation of the plugin's
-    ``packer_args`` parameter.
-
-    Args:
-        name: Entry point name of the packer.
-
-    Returns:
-        The plugin function and its arguments model.
-
-    Raises:
-        ConfigurationError: If no packer is registered under ``name``, it is
-            not an async generator function, or its ``packer_args`` is not
-            annotated with a pydantic model.
-    """
-    entry_points = select_from_extension(group=DiracEntryPoint.PACKERS, name=name)
-    if not entry_points:
-        raise ConfigurationError(
-            f"No packer named {name!r} is registered under "
-            f"{DiracEntryPoint.PACKERS.value!r}"
-        )
-    plugin = entry_points[0].load()
-    if not inspect.isasyncgenfunction(plugin):
-        raise ConfigurationError(f"Packer {name!r} must be an async generator function")
-    args_model = get_type_hints(plugin).get("packer_args")
-    if not (isinstance(args_model, type) and issubclass(args_model, BaseModel)):
-        raise ConfigurationError(
-            f"Packer {name!r} must annotate packer_args with a pydantic model"
-        )
-    return plugin, args_model
 
 
 async def pack_transformation(
@@ -141,8 +97,8 @@ async def pack_transformation(
         ValueError: If the packer proposes an input it was not offered, or the
             same input twice.
         TypeError: If the packer yields something that is not a proposal.
-        ConfigurationError: If the packer is unknown or its arguments are
-            invalid.
+        ConfigurationError: If the packer cannot be loaded (see
+            ``load_plugin``) or its arguments are invalid.
         InputStatusConflictError: If an input is no longer ``Unassigned``
             when its batch is written.
     """
@@ -159,7 +115,7 @@ async def pack_transformation(
             transformation_id
         )
 
-    plugin, args_model = load_packer(transformation["packer"])
+    plugin, args_model = load_plugin(PACKER_KIND, transformation["packer"])
     try:
         packer_args = args_model.model_validate(transformation["packer_args"] or {})
     except ValueError as e:
@@ -189,7 +145,7 @@ async def pack_transformation(
                 return
             after = page[-1].input_id
 
-    proposals: AsyncIterator[PackerProposal] = plugin(
+    proposals = plugin(
         packer_args=packer_args,
         inputs=claim(),
         flush=flush,
