@@ -58,9 +58,10 @@ _settings = FeederSettings()
 class FeederRetryPolicy(ExponentialBackoff):
     """Retry a feeder run, unless retrying cannot change its outcome.
 
-    A missing transformation, a missing or broken plugin, invalid arguments
-    and an unreadable bookmark fail the same way on every attempt: they need
-    an operator, not a retry.
+    A missing transformation, a missing or broken plugin, invalid arguments,
+    an unreadable bookmark and a feeder yielding something other than a
+    proposal fail the same way on every attempt: they need an operator, not a
+    retry.
     """
 
     def schedule_retry(self, attempt: int, exception: Exception) -> datetime | None:
@@ -79,6 +80,7 @@ class FeederRetryPolicy(ExponentialBackoff):
                 ConfigurationError,
                 InvalidFeederStateError,
                 TransformationNotFoundError,
+                TypeError,
             ),
         ):
             return None
