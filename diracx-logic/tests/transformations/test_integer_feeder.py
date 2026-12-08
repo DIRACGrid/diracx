@@ -192,15 +192,7 @@ async def test_integer_feeder_materialises_and_disables(
     transformation_id = await _insert_integer_transformation(
         transformation_db, max_count=5
     )
-    plugin, args_model = load_plugin(FEEDER_KIND, "Integer")
-    async with transformation_db as db:
-        columns = await db.get_transformation(transformation_id)
-    yields = plugin(
-        feeder_args=args_model.model_validate(columns["feeder_args"]),
-        feeder_state=columns["feeder_state"] or {},
-        scouting=False,
-    )
-    await feed_transformation(transformation_id, yields, transformation_db)
+    assert await feed_transformation(transformation_db, transformation_id) is True
 
     async with transformation_db as db:
         count = await db.conn.scalar(
