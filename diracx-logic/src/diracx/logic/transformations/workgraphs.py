@@ -33,10 +33,12 @@ from uuid_utils import UUID, uuid7
 
 from diracx.core.cwl import (
     DIRAC_NAMESPACE,
+    MAX_JSON_DEPTH,
     DiracHints,
     NotSelfContainedError,
     entry_identity,
     format_reference,
+    json_depth,
     subgraph,
 )
 from diracx.core.exceptions import (
@@ -356,6 +358,14 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     ):
         raise InvalidWorkgraphError(
             ["hints must map owner ids to dirac: hints by name"]
+        )
+    # Stored too, as requirement templates and annotations
+    if (depth := json_depth(hints)) > MAX_JSON_DEPTH:
+        raise InvalidWorkgraphError(
+            [
+                f"the hints are nested {depth} levels deep, more than the "
+                f"{MAX_JSON_DEPTH} accepted"
+            ]
         )
     document = dict(document)
     try:

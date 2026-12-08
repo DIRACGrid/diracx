@@ -51,9 +51,16 @@ its own store before `check_self_contained`.
 `check_self_contained` does not rely on the document having been validated
 as CWL, so it also refuses one that does not have the shape of a packed
 document, such as a `$graph` that is not a list of processes or `steps` that
-are not a list or map of objects, and one nested too deeply to be read.
-Inline `run` bodies may nest 32 deep: `cwltool --pack` makes an entry of every
-process a step runs, so real documents nest none or a handful.
+are not a list or map of objects.
+
+It refuses a document nested more than 30 levels deep (`MAX_JSON_DEPTH`,
+counted as MySQL's `JSON_DEPTH` counts it), before anything reads it further.
+Every stored row is the document or a part of it, and the databases refuse
+deeper JSON at different depths: MariaDB from 32 levels, MySQL beyond 100.
+Real processes nest about 10 deep. The bound also keeps every walk over the
+document within the stack. An inline `run` body is three levels below the
+step running it, so it leaves room for a handful of them, which is all real
+documents have: `cwltool --pack` makes an entry of every process a step runs.
 
 The document holds none of DiracX's own `dirac:` hints and fields: the client
 takes them out of the CWL files before packing and submits them beside it,
