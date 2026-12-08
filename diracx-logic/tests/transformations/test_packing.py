@@ -7,7 +7,11 @@ from sqlalchemy import event, func, insert, select, update
 from uuid_utils import UUID, uuid7
 from uuid_utils.compat import uuid7 as std_uuid7
 
-from diracx.core.exceptions import ConfigurationError, InputStatusConflictError
+from diracx.core.exceptions import (
+    ConfigurationError,
+    InputStatusConflictError,
+    TransformationNotFoundError,
+)
 from diracx.core.hashing import hash_json
 from diracx.core.models.transformation import (
     INPUT_TRANSITIONS,
@@ -453,6 +457,11 @@ async def test_inactive_transformation_is_skipped(
     await set_transformation(transformation_db, status=TransformationStatus.PAUSED)
     summary = await pack(transformation_db, transformation_id, flush=True)
     assert summary == PackingSummary(skipped=True)
+
+
+async def test_unknown_transformation(transformation_db, use_packer):
+    with pytest.raises(TransformationNotFoundError):
+        await pack(transformation_db, uuid7())
 
 
 async def test_invalid_packer_args(transformation_db, transformation_id, use_packer):

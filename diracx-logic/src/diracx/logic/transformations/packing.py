@@ -101,6 +101,7 @@ async def pack_transformation(
             ``load_plugin``) or its arguments are invalid.
         InputStatusConflictError: If an input is no longer ``Unassigned``
             when its batch is written.
+        TransformationNotFoundError: If the transformation does not exist.
     """
     async with transformation_db:
         transformation = await transformation_db.get_transformation(transformation_id)
