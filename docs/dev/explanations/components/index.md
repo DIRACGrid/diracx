@@ -21,6 +21,7 @@ DiracX is structured into various modules, each serving a distinct purpose:
 - **`diracx-db`**: Data Access Layer, focuses on database functionalities.
 - **`diracx-logic`**: Business Logic Layer, comprises Dirac logic.
 - **`diracx-routers`**: Presentation Layer, handles user interactions through HTTP using a FastAPI application.
+- **`diracx-tasks`**: Background work, run periodically or on request by the [task system](../tasks/index.md). Like `diracx-routers`, it is an entry point to `diracx-logic`: it handles scheduling, locks and retries, and contains no logic of its own.
 - **`diracx-client`**: A client auto-generated from the OpenAPI specification in `diracx-routers`.
 - **`diracx-api`**: Provides higher-level operations building on `diracx-client`.
 - **`diracx-cli`**: The command line interface (`dirac`).
@@ -45,18 +46,19 @@ flowchart BT
         dbs["diracx-db (sqlalchemy/os)"]
         logic["diracx-logic (Dirac)"]
         routers["diracx-routers (FastAPI)"]
+        tasks["diracx-tasks (Redis streams)"]
   end
     dbs -. uses .-> core["diracx-core (domain)"]
     logic -. uses .-> core
     routers -. uses .-> core
-    tasks["diracx-tasks (celery?)"] -. uses .-> core
+    tasks -. uses .-> core
     client -. uses .-> core
     api -. uses .-> core
     cli -. uses .-> core
     logic -- calls --> dbs
     routers -- calls --> logic
-    routers -- re-exports --> tasks
-    tasks -- calls --> logic & api
+    routers -- imports dependency injection from --> tasks
+    tasks -- calls --> logic
     client -- calls through OpenAPI --> routers
     api -- calls --> client
     cli -- calls --> api & client
@@ -66,13 +68,15 @@ flowchart BT
      dbs:::Pine
      logic:::Pine
      routers:::Pine
-     tasks:::Aqua
+     tasks:::Pine
     classDef Rose stroke-width:1px, stroke-dasharray:none, stroke:#FF5978, fill:#FFDFE5, color:#8E2236
     classDef Sky stroke-width:1px, stroke-dasharray:none, stroke:#374D7C, fill:#E2EBFF, color:#374D7C
     classDef Pine stroke-width:1px, stroke-dasharray:none, stroke:#254336, fill:#27654A, color:#FFFFFF
     classDef Aqua stroke-width:1px, stroke-dasharray:none, stroke:#46EDC8, fill:#DEFFF8, color:#378E7A
 
 ```
+
+`diracx-routers` and `diracx-tasks` are the two ways into the backend: a route runs when a client makes an HTTP request, a task when the task system schedules it. Both call `diracx-logic`, and only `diracx-logic` calls `diracx-db`. The rules each package follows are in the [coding conventions](../../reference/coding-conventions.md#architecture).
 
 ### Versioning Strategy
 
@@ -93,7 +97,8 @@ Each container image is built using a multi-stage Dockerfile:
 
 The container environments are defined in `pixi.toml` alongside the development environments, sharing the same solve group to guarantee identical dependency versions:
 
-- **`container-services`**: Includes `diracx-routers`, `diracx-logic`, `diracx-db`, and `diracx-core` plus runtime dependencies (tini, CA certificates, git).
+- **`container-services`**: Includes `diracx-routers`, `diracx-tasks`, `diracx-logic`, `diracx-db`, and `diracx-core` plus runtime dependencies (tini, CA certificates, git).
+- **`container-tasks`**: Includes `diracx-tasks`, `diracx-logic`, `diracx-db`, and `diracx-core` plus runtime dependencies, for running the task system without the HTTP server.
 - **`container-client`**: Includes `diracx-cli`, `diracx-api`, `diracx-client`, and `diracx-core` plus runtime dependencies.
 
 ### Building

@@ -13,6 +13,7 @@ from diracx.tasks.plumbing.enums import Priority, Size
 from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 
 from gubbins.db.sql import LollygagDB
+from gubbins.logic.lollygag import insert_owner_object
 
 
 @dataclasses.dataclass
@@ -25,9 +26,11 @@ class SyncOwnersTask(BaseTask):
     dlq_eligible = True
 
     async def execute(self, lollygag_db: LollygagDB, **kwargs):
-        owner_id = await lollygag_db.insert_owner(self.owner_name)
+        owner_id = await insert_owner_object(lollygag_db, self.owner_name)
         return owner_id
 ```
+
+The task does not call the database itself. It declares `lollygag_db` so that it is injected, and passes it to `insert_owner_object()`, a function of the logic package. A task only decides when and how the work runs (schedule, locks, retries); what the work does belongs in the logic package, where a route can call it too. See the [coding conventions](../reference/coding-conventions.md#architecture).
 
 The class-level attributes control how the task is queued and retried:
 
@@ -86,12 +89,14 @@ For tasks that run on a schedule, subclass `PeriodicBaseTask` and set `default_s
 from diracx.tasks.plumbing.base_task import PeriodicBaseTask
 from diracx.tasks.plumbing.schedules import IntervalSeconds
 
+from gubbins.logic.lollygag import get_owner_object
+
 
 class OwnerCleanupTask(PeriodicBaseTask):
     default_schedule = IntervalSeconds(3600)  # every hour
 
     async def execute(self, lollygag_db: LollygagDB, **kwargs):
-        owners = await lollygag_db.get_owner()
+        owners = await get_owner_object(lollygag_db)
         return owners
 ```
 
@@ -111,7 +116,7 @@ class OwnerReportTask(PeriodicVoAwareBaseTask):
     default_schedule = CronSchedule("0 6 * * *")  # daily at 06:00
 
     async def execute(self, lollygag_db: LollygagDB, **kwargs):
-        owners = await lollygag_db.get_owner()
+        owners = await get_owner_object(lollygag_db)
         return owners
 ```
 
@@ -146,7 +151,7 @@ from diracx.tasks.plumbing.exceptions import TaskRetryRequestedError
 
 
 async def execute(self, lollygag_db: LollygagDB, **kwargs):
-    result = await lollygag_db.try_sync(self.owner_name)
+    result = await try_sync_owner(lollygag_db, self.owner_name)
     if result.needs_retry:
         raise TaskRetryRequestedError("upstream not ready")
     return result.value

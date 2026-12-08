@@ -198,12 +198,39 @@ See [this issue](https://github.com/DIRACGrid/diracx/issues/268).
 To make sure that each part of DiracX is doing only what it is supposed to do, you also need to follow these instructions:
 
 - `diracx-routers` should deal with user interactions through HTTPs. It is expected to deal with permissions and should call `diracx-logic`. Results returned should be translated into HTTP responses.
+- `diracx-tasks` should deal with work that runs in the background, periodically or on request. It is expected to deal with scheduling, locks and retries, and should call `diracx-logic`. It has the same role as `diracx-routers`, with the task system in place of HTTP.
 - `diracx-logic` should embed Dirac specificities. It should encapsulate the logic of the services and should call `diracx-db` to interact with databases.
-- `diracx-db` should contain atomic methods (complex logic is expected to be located in `diracx-db`).
+- `diracx-db` should contain atomic methods (complex logic is expected to be located in `diracx-logic`).
+
+`diracx-routers` and `diracx-tasks` are the two entry points to the same logic, and neither should contain any of it:
+
+- A route or a task declares the databases it needs as parameters, so that they are injected, and passes them to a `diracx-logic` function. It should not call the methods of a database itself.
+- The `execute()` method of a task should be short: ideally it calls one `diracx-logic` function and returns the result.
+
+For example, the task that cleans the sandbox store only sets when and how it runs, and calls one function of `diracx-logic`:
+
+```python
+@dataclasses.dataclass
+class CleanSandboxStoreTask(PeriodicBaseTask):
+    priority = Priority.BACKGROUND
+    size = Size.MEDIUM
+    retry_policy = ExponentialBackoff(base_delay_seconds=300, max_retries=3)
+    default_schedule = CronSchedule("0 6 * * *")
+
+    async def execute(
+        self,
+        sandbox_metadata_db: Annotated[SandboxMetadataDB, NoTransaction()],
+        settings: SandboxStoreSettings,
+    ) -> int:
+        return await clean_sandboxes(sandbox_metadata_db, settings)
+```
+
+Keeping the logic out of both means the same function can be called from a route, from a task and from a test, without the HTTP server or the task system. See the [logic part of the advanced tutorial](../tutorials/advanced-tutorial/logic.md) for a worked example.
 
 ### Error handling boundaries
 
 - `diracx-db` and `diracx-logic` should raise domain exceptions (typically `DiracError` subclasses), and should not depend on `fastapi`.
 - `diracx-routers` is the HTTP boundary and should translate known backend/domain exceptions into `HTTPException` with the desired status code, message, and headers.
+- `diracx-tasks` should not translate exceptions. An exception raised by `diracx-logic` leaves `execute()` and is given to the retry policy of the task, which decides whether the task runs again (see [Add a task](../how-to/add-a-task.md#retries-and-error-handling)).
 - `DiracError` handling registered at app level (see diracx-routers/src/diracx/routers/factory.py, especially `app.add_exception_handler(DiracError, cast(handler_signature, dirac_error_handler))`) is a fallback safety net for uncaught domain exceptions, not a replacement for explicit mapping when the router needs specific HTTP behavior.
 - Protocol-specific responses can be handled directly in routers when `HTTPException` shape is not suitable (for example OAuth2-style payloads in tokens.py), e.g. by returning a `JSONResponse` directly.
