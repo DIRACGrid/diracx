@@ -30,6 +30,7 @@ __all__ = [
     "SetFeederState",
     "StorageDelta",
     "TransformationHint",
+    "TransformationInput",
     "TransformationKind",
     "TransformationStatus",
     "WorkgraphHint",
@@ -58,6 +59,7 @@ from .feeder import (
     NoMoreFeederInputs,
     SetFeederState,
 )
+from .input import TransformationInput
 from .packer import (
     BadInput,
     ComputeParcel,

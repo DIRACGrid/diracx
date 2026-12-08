@@ -50,6 +50,7 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from uuid_utils import UUID
 
+from diracx.core.constants import MAX_LFN_LENGTH
 from diracx.core.models.transformation import (
     ActionResult,
     CounterEntity,
@@ -78,8 +79,8 @@ bytes16 = Annotated[bytes, 16]
 bytes32 = Annotated[bytes, 32]
 
 # LFNs are paths, so they compare case-sensitively
-LFN_TYPE = String(512).with_variant(
-    mysql.VARCHAR(512, collation="utf8mb4_bin"), "mysql"
+LFN_TYPE = String(MAX_LFN_LENGTH).with_variant(
+    mysql.VARCHAR(MAX_LFN_LENGTH, collation="utf8mb4_bin"), "mysql"
 )
 
 created_ts = Annotated[
