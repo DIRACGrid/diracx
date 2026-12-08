@@ -105,7 +105,7 @@ def check_self_contained(document: dict[str, Any]) -> None:
         problems = _problems(document)
     except RecursionError:
         # Whatever is nested, nothing below could walk it either
-        raise ValueError("The document is nested too deeply to be read") from None
+        raise ValueError("the document is nested too deeply to be read") from None
     if problems:
         raise NotSelfContainedError("; ".join(problems))
 
@@ -114,7 +114,7 @@ def _problems(document: dict[str, Any]) -> list[str]:
     """What a packed document needs from outside itself."""
     problems: list[str] = []
     graph = _graph(document, problems)
-    prefixes = document.get("$namespaces") or {}
+    prefixes = document.get("$namespaces", {})
     if not isinstance(prefixes, dict):
         raise ValueError(f"$namespaces is not a map of prefixes: {prefixes!r:.80}")
     # A single process document's other top-level keys are the process,
@@ -182,7 +182,7 @@ def decompose(document: dict[str, Any]) -> dict[bytes, Component]:
     Raises:
         ValueError: If a ``run`` refers back to a process running it, a
             number lies outside the range canonical JSON can represent, or
-            the document is nested too deeply to be hashed.
+            the document is nested too deeply to be read.
     """
     graph = _graph(document)
     components: dict[bytes, Component] = {}
@@ -231,7 +231,7 @@ def decompose(document: dict[str, Any]) -> dict[bytes, Component]:
     except RecursionError:
         # Only inline bodies are bounded: not what a process nests in its
         # fields, nor how many entries run one another in a row
-        raise ValueError("The document is nested too deeply to be hashed") from None
+        raise ValueError("the document is nested too deeply to be read") from None
     return components
 
 
@@ -296,8 +296,8 @@ def _graph(
 
     An entry without an id, or with a repeated one, raises a ``ValueError``;
     given ``problems``, it is listed there instead and left out. A document
-    or ``$graph`` of another type always raises one: nothing has validated
-    the document as CWL yet.
+    or ``$graph`` of another type always raises one: this does not rely on
+    the document having been validated as CWL.
     """
     if not isinstance(document, dict):
         raise ValueError(f"Not a CWL document: {document!r:.80}")

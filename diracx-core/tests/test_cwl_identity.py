@@ -512,6 +512,9 @@ INLINE_STEPS = "#main: steps at /#main/step are not a list or map of objects"
         ({**tool(), "id": []}, "id that is not a string"),
         ({**tool(), "$namespaces": 5}, r"\$namespaces is not a map of prefixes: 5"),
         ({**tool(), "$namespaces": [["a"]]}, r"\$namespaces is not a map"),
+        ({**tool(), "$namespaces": []}, r"\$namespaces is not a map"),
+        ({**tool(), "$namespaces": ""}, r"\$namespaces is not a map"),
+        ({**tool(), "$namespaces": False}, r"\$namespaces is not a map"),
         ({**tool(), "steps": "abc"}, STEPS),
         ({**tool(), "steps": 5}, STEPS),
         ({**tool(), "steps": True}, STEPS),
@@ -529,7 +532,8 @@ INLINE_STEPS = "#main: steps at /#main/step are not a list or map of objects"
     ],
 )
 def test_documents_without_the_shape_of_a_packed_one_are_refused(document, message):
-    # Nothing has validated the document as CWL yet
+    # check_self_contained does not rely on the document having been
+    # validated as CWL
     if isinstance(document, dict):
         document = {"cwlVersion": "v1.2", **document}
     with pytest.raises(ValueError, match=message):
@@ -568,7 +572,7 @@ def test_entries_running_one_another_too_deeply_to_be_hashed_are_refused():
     entries = [workflow(f"#{i + 1}", f"#{i}") for i in range(5000)]
     document = {"cwlVersion": "v1.2", "$graph": [*entries, {**tool(), "id": "#5000"}]}
     check_self_contained(document)
-    with pytest.raises(ValueError, match="nested too deeply to be hashed"):
+    with pytest.raises(ValueError, match="nested too deeply to be read"):
         decompose(document)
     assert subgraph(document, "#0") == document
 

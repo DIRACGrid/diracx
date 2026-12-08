@@ -12,7 +12,7 @@ from typing import Any
 
 from diracx.core.hashing import canonical_json_bytes
 
-from .identity import _graph
+from .identity import MAX_INLINE_DEPTH, _graph
 
 # Requirement classes every backend can honour, named as in the CWL v1.2
 # specification (https://www.commonwl.org/v1.2/CommandLineTool.html and
@@ -67,12 +67,6 @@ MAX_PROCESS_BYTES = 256 * 1024
 # Largest canonical form of the whole document. It also bounds each stored
 # row, which is an entry with everything it runs.
 MAX_DOCUMENT_BYTES = 1024 * 1024
-
-# How deep inline run bodies may nest below a $graph entry. cwltool --pack
-# makes an entry of every process a step runs, so real documents nest none or
-# a handful; without a bound, a small document could nest enough of them to
-# exhaust the stack of whatever walks it.
-MAX_INLINE_DEPTH = 32
 
 
 class PolicyViolationError(ValueError):
