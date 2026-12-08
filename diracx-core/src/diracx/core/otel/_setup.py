@@ -186,7 +186,6 @@ def _create_exporters(
         def url(signal: str) -> str | None:
             return f"{base_url}/v1/{signal}" if base_url else None
 
-        http_kwargs: dict = {"headers": settings.headers}
         ca_path = settings.ca_path
         if ca_path and base_url.startswith("http://"):
             logger.warning(
@@ -196,17 +195,21 @@ def _create_exporters(
         if ca_path:
             # Fail at startup, as with gRPC, rather than at each export
             _ca_bundle(ca_path)
-            # requests accepts an OpenSSL-hashed directory as CA path
-            http_kwargs["certificate_file"] = str(ca_path)
         return (
             HTTPSpanExporter(
-                endpoint=url("traces"), session=_ca_session(ca_path), **http_kwargs
+                endpoint=url("traces"),
+                session=_ca_session(ca_path),
+                headers=settings.headers,
             ),
             HTTPMetricExporter(
-                endpoint=url("metrics"), session=_ca_session(ca_path), **http_kwargs
+                endpoint=url("metrics"),
+                session=_ca_session(ca_path),
+                headers=settings.headers,
             ),
             HTTPLogExporter(
-                endpoint=url("logs"), session=_ca_session(ca_path), **http_kwargs
+                endpoint=url("logs"),
+                session=_ca_session(ca_path),
+                headers=settings.headers,
             ),
         )
 

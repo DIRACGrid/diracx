@@ -163,7 +163,7 @@ def test_ca_session_does_not_follow_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/other/bundle.pem")
     monkeypatch.setenv("CURL_CA_BUNDLE", "/other/bundle.pem")
     session = _ca_session(tmp_path)
-    # Whether the exporter sets the CA path on the session or on each request
+    # Whatever verify value the exporter sets on the session or on each request
     for verify in (None, True, str(tmp_path)):
         merged = session.merge_environment_settings(
             "https://collector:4318/v1/traces", {}, None, verify, None
