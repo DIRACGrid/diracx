@@ -31,11 +31,14 @@ Repository = "https://github.com/DIRACGrid/diracx"
 Issues = "https://github.com/DIRACGrid/diracx/issues"
 Security = "https://github.com/DIRACGrid/diracx/security/policy"
 
-[project.entry-points."diracx.cacheable_sources"]
+[project.entry-points."diracx.resource-status.sources"]
 storage_status = "diracx.logic.resource_status.source:StorageElementStatusSource"
 compute_status = "diracx.logic.resource_status.source:ComputeElementStatusSource"
 fts_status = "diracx.logic.resource_status.source:FTSStatusSource"
 site_status = "diracx.logic.resource_status.source:SiteStatusSource"
+
+[project.entry-points."diracx.transformation.packers"]
+FixedSize = "diracx.logic.transformations.packers:fixed_size_packer"
 
 [project.optional-dependencies]
 testing = ["diracx-testing", "freezegun"]
@@ -64,7 +67,7 @@ testpaths = ["tests"]
 addopts = [
     "-v",
     "--cov=diracx.logic", "--cov-report=term-missing",
-    "-pdiracx.testing", "-pdiracx.testing.osdb",
+    "-pdiracx.testing", "-pdiracx.testing.osdb", "-pdiracx.testing.sqldb",
     "--import-mode=importlib",
 ]
 asyncio_mode = "auto"

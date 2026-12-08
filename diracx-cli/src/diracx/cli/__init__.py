@@ -18,15 +18,15 @@ for cli_name in cli_names:
     app.add_typer(entry_point.load(), name=entry_point.name)
 
 
-cli_hidden_names = set(
+cli_internal_names = set(
     [
         entry_point.name
-        for entry_point in select_from_extension(group=DiracEntryPoint.HIDDEN_CLI)
+        for entry_point in select_from_extension(group=DiracEntryPoint.INTERNAL_CLI)
     ]
 )
-for cli_name in cli_hidden_names:
+for cli_name in cli_internal_names:
     entry_point = select_from_extension(
-        group=DiracEntryPoint.HIDDEN_CLI, name=cli_name
+        group=DiracEntryPoint.INTERNAL_CLI, name=cli_name
     )[0]
     app.add_typer(entry_point.load(), name=entry_point.name, hidden=True)
 

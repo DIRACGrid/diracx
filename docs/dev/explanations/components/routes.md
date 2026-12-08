@@ -18,7 +18,7 @@ This setup considers environment variables and installed packages to enable Dira
 
 <div class="annotate" markdown>
 - Services are served under `/api/`(1)
-- A `DiracxRouter` corresponds to a prefix under `/api/<system-name>`, where `<system-name>` is defined by the entry in the `diracx.services` entrypoint in the `pyproject.toml`.
+- A `DiracxRouter` corresponds to a prefix under `/api/<system-name>`, where `<system-name>` is defined by the entry in the `diracx.routers.services` entrypoint in the `pyproject.toml`.
 - Services can be disabled by setting `DIRACX_SERVICE_<system-name>_ENABLED=false`.
 </div>
 
@@ -70,8 +70,7 @@ from diracx.core.settings import AuthSettings
 
 
 @router.get("/openid-configuration")
-async def get_openid_configuration(settings: AuthSettings):
-    ...
+async def get_openid_configuration(settings: AuthSettings): ...
 ```
 
 ### User Info
@@ -82,8 +81,7 @@ To retrieve information about the current user, depend on `AuthorizedUserInfo`.
 @router.get("/userinfo")
 async def userinfo(
     user_info: Annotated[AuthorizedUserInfo, Depends(verify_dirac_access_token)],
-):
-    ...
+): ...
 ```
 
 ```
@@ -98,8 +96,7 @@ To extract information from the central DIRAC configuration:
 
 ```python
 @router.post("/summary")
-async def summary(config: Annotated[Config, Depends(ConfigSource.create)]):
-    ...
+async def summary(config: Annotated[Config, Depends(ConfigSource.create)]): ...
 ```
 
 The `Config` object is cached efficiently between requests and automatically refreshed. It is strongly typed and immutable for the duration of a request.
@@ -117,8 +114,7 @@ from diracx.db.sql import JobDB, JobLoggingDB
 
 
 @router.delete("/{job_id}")
-async def delete_single_job(job_db: JobDB, job_logging_db: JobLoggingDB):
-    ...
+async def delete_single_job(job_db: JobDB, job_logging_db: JobLoggingDB): ...
 ```
 
 There are advanced and uncommon scenarios where committing a transaction is necessary even when returning an error response (e.g., revoking tokens in the database and returning an error to a potentially malicious user). In such cases, explicitly committing the transaction before raising an exception is crucial. Without this explicit commit, the intended changes would be rolled back along with the transaction, leading to unintended consequences:
@@ -154,8 +150,7 @@ from diracx.db.os import JobParametersDB
 
 
 @router.post("/search", responses=EXAMPLE_RESPONSES)
-async def search(job_parameters_db: JobParametersDB):
-    ...
+async def search(job_parameters_db: JobParametersDB): ...
 ```
 
 ## Permission Management
@@ -165,7 +160,7 @@ Permission management in `diracx` is managed by `AccessPolicy`. The idea is that
 The various policies are defined in `diracx-routers/pyproject.toml`:
 
 ```toml
-[project.entry-points."diracx.access_policies"]
+[project.entry-points."diracx.routers.access-policies"]
 wms = "diracx.routers.jobs.access_policies:WMSAccessPolicy"
 sandbox = "diracx.routers.jobs.access_policies:SandboxAccessPolicy"
 ```
@@ -196,8 +191,7 @@ from .access_policies import open_access
 
 @open_access
 @router.get("/")
-async def serve_config():
-    ...
+async def serve_config(): ...
 ```
 
 Implementing a new `AccessPolicy` is done by:
@@ -205,7 +199,7 @@ Implementing a new `AccessPolicy` is done by:
 1. Creating a module in `diracx.routers.<service>access_policies.py`
 2. Creating a new class inheriting from `BaseAccessPolicy`
 3. For specific instructions, see `diracx-routers/src/diracx/routers/access_policies.py`
-4. Adding an entry to the `diracx.access_policies` entrypoint.
+4. Adding an entry to the `diracx.routers.access-policies` entrypoint.
 
 !!! warning
 

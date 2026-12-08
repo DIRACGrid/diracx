@@ -216,6 +216,7 @@ nav:
           - dev/how-to/add-functionality/index.md
           - New route or router: dev/how-to/add-a-route.md
           - New task: dev/how-to/add-a-task.md
+          - New feeder or packer: dev/how-to/add-a-transformation-plugin.md
           - Spawn a task: dev/how-to/spawn-a-task.md
           - Use task callbacks: dev/how-to/use-task-callbacks.md
           - Add telemetry: dev/how-to/add-telemetry.md
@@ -254,6 +255,7 @@ nav:
           - Extensions: dev/explanations/extensions.md
           - Designing functionality: dev/explanations/designing-functionality.md
           - CWL process identity: dev/explanations/cwl-process-identity.md
+          - CWL submission policy: dev/explanations/cwl-submission-policy.md
           - Tasks:
               - dev/explanations/tasks/index.md
               - Class details: dev/explanations/tasks/class-details.md

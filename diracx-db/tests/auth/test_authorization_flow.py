@@ -7,13 +7,13 @@ from diracx.core.exceptions import AuthorizationError
 from diracx.db.sql.auth.db import AuthDB
 from diracx.db.sql.auth.schema import FlowStatus
 
-MAX_VALIDITY = 2
+MAX_VALIDITY = 60
 EXPIRED = 0
 
 
 @pytest.fixture
-async def auth_db(tmp_path):
-    auth_db = AuthDB("sqlite+aiosqlite:///:memory:")
+async def auth_db(tmp_path, sql_db_url):
+    auth_db = AuthDB(sql_db_url)
     async with auth_db.engine_context():
         async with auth_db.engine.begin() as conn:
             await conn.run_sync(auth_db.metadata.create_all)
@@ -96,9 +96,15 @@ async def test_clean_authorization_flows(auth_db: AuthDB):
     id_token = {"sub": "myIdToken"}
 
     async with auth_db as auth_db:
-        _, _ = await auth_db.authorization_flow_insert_id_token(uuid2, id_token, 1)
-        code3, _ = await auth_db.authorization_flow_insert_id_token(uuid3, id_token, 1)
-        code4, _ = await auth_db.authorization_flow_insert_id_token(uuid4, id_token, 1)
+        _, _ = await auth_db.authorization_flow_insert_id_token(
+            uuid2, id_token, MAX_VALIDITY
+        )
+        code3, _ = await auth_db.authorization_flow_insert_id_token(
+            uuid3, id_token, MAX_VALIDITY
+        )
+        code4, _ = await auth_db.authorization_flow_insert_id_token(
+            uuid4, id_token, MAX_VALIDITY
+        )
 
     async with auth_db as auth_db:
         await auth_db.update_authorization_flow_status(code3, FlowStatus.DONE)

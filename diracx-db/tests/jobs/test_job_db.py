@@ -17,11 +17,12 @@ from diracx.core.models import (
     VectorSearchSpec,
 )
 from diracx.db.sql.job.db import JobDB
+from diracx.testing.sqldb import SERVER_SQL_BACKENDS
 
 
 @pytest.fixture
-async def job_db(tmp_path):
-    job_db = JobDB("sqlite+aiosqlite:///:memory:")
+async def job_db(tmp_path, sql_db_url):
+    job_db = JobDB(sql_db_url)
     async with job_db.engine_context():
         async with job_db.engine.begin() as conn:
             # set PRAGMA foreign_keys=ON if sqlite
@@ -68,6 +69,10 @@ async def test_bad_naive_datetime_used(populated_job_db):
             await db.insert_job_attributes(jobs_to_insert)  # should complain
 
 
+@pytest.mark.xfail_sql_backends(
+    SERVER_SQL_BACKENDS,
+    reason="HeartBeatTime is DATETIME (no microseconds) on MySQL/MariaDB",
+)
 async def test_timezone_converted_back_to_utc(populated_job_db):
     current_utc_dt = datetime.now(tz=ZoneInfo("UTC"))
 
@@ -389,3 +394,50 @@ async def test_set_job_commands_invalid_job_id(job_db: JobDB):
     async with job_db as job_db:
         with pytest.raises(IntegrityError):
             await job_db.set_job_commands([(123456, "test_command", "")])
+
+
+async def test_set_job_attributes_across_chunks(populated_job_db, small_chunks):
+    # Each job sets a different subset of columns, so every chunk builds its
+    # own CASE expressions
+    async with populated_job_db as db:
+        _, jobs = await db.search(["JobID"], [], [])
+        job_ids = sorted(job["JobID"] for job in jobs)[:5]
+        await db.set_job_attributes(
+            {
+                job_id: {"Owner": f"new{job_id}"}
+                if i % 2
+                else {"Status": "Killed", "Owner": f"new{job_id}"}
+                for i, job_id in enumerate(job_ids)
+            }
+        )
+        _, result = await db.search(
+            ["JobID", "Owner", "Status"],
+            [
+                {
+                    "parameter": "JobID",
+                    "operator": VectorSearchOperator.IN,
+                    "values": job_ids,
+                }
+            ],
+            [{"parameter": "JobID", "direction": SortDirection.ASC}],
+        )
+    assert result == [
+        {
+            "JobID": job_id,
+            "Owner": f"new{job_id}",
+            "Status": "New" if i % 2 else "Killed",
+        }
+        for i, job_id in enumerate(job_ids)
+    ]
+
+
+async def test_get_job_commands_across_chunks(populated_job_db, small_chunks):
+    async with populated_job_db as db:
+        _, jobs = await db.search(["JobID"], [], [])
+        job_ids = sorted(job["JobID"] for job in jobs)[:5]
+        await db.set_job_commands([(job_id, "Kill", "") for job_id in job_ids])
+        # Ordered by job ID across chunks, whatever order they are asked in
+        commands = await db.get_job_commands(reversed(job_ids))
+        # Every command is marked as sent, so a second call returns nothing
+        assert await db.get_job_commands(job_ids) == []
+    assert [command.job_id for command in commands] == job_ids

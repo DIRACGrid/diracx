@@ -149,6 +149,25 @@ The URL for the SQL database TaskQueueDB.
 
 The URL for the SQL database TransformationDB.
 
+### `DIRACX_DB_POOL_SIZE`
+
+*Optional*, default value: `5`
+The number of connections to keep open in each SQL database pool.
+
+### `DIRACX_DB_MAX_OVERFLOW`
+
+*Optional*, default value: `10`
+The number of extra connections allowed in each SQL database pool.
+
+### `DIRACX_DB_POOL_TIMEOUT`
+
+*Optional*, default value: `30.0`
+The number of seconds to wait for a connection from a SQL database pool.
+
+Fractional values are accepted, matching SQLAlchemy's `pool_timeout`,
+although sub-second precision is subject to the limitations of Python
+time functions.
+
 ## AuthSettings
 
 Settings for the authentication service.
@@ -333,11 +352,13 @@ Each batch runs SELECT → S3 delete → DB delete sequentially.
 
 ### `DIRACX_SANDBOX_STORE_CLEAN_DELETE_CHUNK_SIZE`
 
-*Optional*, default value: `1000`
+*Optional*, default value: `999`
 
 Number of sandbox DB rows to delete per chunk during cleaning.
 
-Smaller chunks mean shorter transactions and less lock contention.
+Smaller chunks mean shorter transactions and less lock contention. The
+limit of 999 matches `IN_CHUNK_SIZE` in diracx-db, as each chunk is
+deleted with a single `IN (...)` list.
 
 ### `DIRACX_SANDBOX_STORE_CLEAN_MAX_CONCURRENT_DB_DELETES`
 

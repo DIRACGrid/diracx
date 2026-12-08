@@ -31,20 +31,21 @@ Below is a conceptual interface, the exact details to be defined:
 
 ```python
 class ComputeBackend:
-    def __init__(self, config: dict) -> None:
-        ...  # backend-specific configuration
+    def __init__(self, config: dict) -> None: ...  # backend-specific configuration
 
-    async def submit(self, payload: Payload, parcels: list[Parcel]) -> str:
-        ...  # returns the backend's identifier, payload is common to all parcels for efficiency
+    async def submit(
+        self, payload: Payload, parcels: list[Parcel]
+    ) -> (
+        str
+    ): ...  # returns the backend's identifier, payload is common to all parcels for efficiency
 
-    async def poll(self, parcels: list[Parcel]) -> list[ParcelOutcome]:
-        ...  # and/or push callbacks
+    async def poll(
+        self, parcels: list[Parcel]
+    ) -> list[ParcelOutcome]: ...  # and/or push callbacks
 
-    async def retrieve(self, parcel: Parcel) -> ParcelOutcome:
-        ...  # pull model
+    async def retrieve(self, parcel: Parcel) -> ParcelOutcome: ...  # pull model
 
-    async def cancel(self, parcel: Parcel) -> None:
-        ...
+    async def cancel(self, parcel: Parcel) -> None: ...
 ```
 
 - **submit** places the work (the parcel's materialised payload: its process, requirements and parameters, per DX-ADR-007/005) under the parcel's executing identity (the transformation's `ExecutingIdentity`, or the submitting user) and returns the backend's identifier, from which the dispatcher takes `Reserved → Assigned`.

@@ -205,7 +205,13 @@ def regenerate_client(openapi_spec: Path, client_module: str):
 
     fixup_models_init(generated_dir, extension_name)
 
-    cmd = ["pre-commit", "run", "--all-files"]
+    # Only format the generated files: checking the rest of the repository is
+    # the job of the pre-commit CI job, and some hooks need other pixi
+    # environments that are not available here.
+    generated_files = repo.git.ls_files(
+        "--cached", "--others", "--exclude-standard", "--", str(generated_dir)
+    ).splitlines()
+    cmd = ["pre-commit", "run", "--files", *generated_files]
     print("Running pre-commit...")
     subprocess.run(cmd, check=False, cwd=repo_root)
     print("Re-running pre-commit...")

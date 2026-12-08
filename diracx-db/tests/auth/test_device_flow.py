@@ -11,13 +11,13 @@ from diracx.db.sql.auth.db import AuthDB
 from diracx.db.sql.auth.schema import USER_CODE_LENGTH, FlowStatus
 from diracx.db.sql.utils.functions import substract_date
 
-MAX_VALIDITY = 2
+MAX_VALIDITY = 60
 EXPIRED = 0
 
 
 @pytest.fixture
-async def auth_db(tmp_path):
-    auth_db = AuthDB("sqlite+aiosqlite:///:memory:")
+async def auth_db(tmp_path, sql_db_url):
+    auth_db = AuthDB(sql_db_url)
     async with auth_db.engine_context():
         async with auth_db.engine.begin() as conn:
             await conn.run_sync(auth_db.metadata.create_all)

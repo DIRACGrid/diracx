@@ -359,10 +359,12 @@ class SandboxStoreSettings(ServiceSettingsBase):
     Each batch runs SELECT → S3 delete → DB delete sequentially.
     """
 
-    clean_delete_chunk_size: int = 1000
+    clean_delete_chunk_size: int = Field(999, ge=1, le=999)
     """Number of sandbox DB rows to delete per chunk during cleaning.
 
-    Smaller chunks mean shorter transactions and less lock contention.
+    Smaller chunks mean shorter transactions and less lock contention. The
+    limit of 999 matches ``IN_CHUNK_SIZE`` in diracx-db, as each chunk is
+    deleted with a single ``IN (...)`` list.
     """
 
     clean_max_concurrent_db_deletes: int = 10
@@ -381,7 +383,7 @@ class SandboxStoreSettings(ServiceSettingsBase):
             ``None`` while the S3 client is available.
         """
         async with AsyncClient(
-            **self.s3_client_kwargs, httpx_max_connections=self.s3_max_pool_connections
+            **self.s3_client_kwargs, max_connections=self.s3_max_pool_connections
         ) as self._client:  # type: ignore
             if not await s3_bucket_exists(self._client, self.bucket_name):
                 if not self.auto_create_bucket:
@@ -492,6 +494,16 @@ class OTELSettings(ServiceSettingsBase):
     """
 
 
+DEFAULT_SQL_DB_POOL_SIZE = 5
+"""Default number of connections kept open in each SQL database pool."""
+
+DEFAULT_SQL_DB_MAX_OVERFLOW = 10
+"""Default number of extra connections allowed in each SQL database pool."""
+
+DEFAULT_SQL_DB_POOL_TIMEOUT = 30.0
+"""Default number of seconds to wait for a connection from a SQL database pool."""
+
+
 class FactorySettings(ServiceSettingsBase):
     """Factory settings.
 
@@ -533,6 +545,32 @@ class FactorySettings(ServiceSettingsBase):
 
     sql_dbs: dict[str, str] = Field(default_factory=dict)
     """The following environment variables configure the SQL database connections."""
+
+    sql_db_pool_size: int = Field(
+        default=DEFAULT_SQL_DB_POOL_SIZE,
+        validation_alias="DIRACX_DB_POOL_SIZE",
+        ge=1,
+    )
+    """The number of connections to keep open in each SQL database pool."""
+
+    sql_db_max_overflow: int = Field(
+        default=DEFAULT_SQL_DB_MAX_OVERFLOW,
+        validation_alias="DIRACX_DB_MAX_OVERFLOW",
+        ge=0,
+    )
+    """The number of extra connections allowed in each SQL database pool."""
+
+    sql_db_pool_timeout: float = Field(
+        default=DEFAULT_SQL_DB_POOL_TIMEOUT,
+        validation_alias="DIRACX_DB_POOL_TIMEOUT",
+        gt=0,
+    )
+    """The number of seconds to wait for a connection from a SQL database pool.
+
+    Fractional values are accepted, matching SQLAlchemy's ``pool_timeout``,
+    although sub-second precision is subject to the limitations of Python
+    time functions.
+    """
 
     @model_validator(mode="before")
     @classmethod
