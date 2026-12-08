@@ -25,12 +25,12 @@ FeedTransformationTask(transformation_id)
 
 The code is split across the packages as usual. As with routers, the tasks hold no logic of their own: they decide when a run happens, which locks it holds and whether a failed run is retried, and call `diracx-logic` for the rest.
 
-| Package        | Where                                                         | What                                                                                                                                                               |
-| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `diracx-core`  | `diracx.core.models.transformation`, `diracx.core.exceptions` | the proposals (`FeederInput`, `SetFeederState`, `NoMoreFeederInputs`), the `Feeder` Protocol, `InvalidFeederStateError`                                            |
-| `diracx-db`    | `TransformationDB`                                            | `list_feedable_transformation_ids`, `get_transformation`, `insert_unassigned_inputs`, `set_feeder_state`, `set_feeder_enabled`                                     |
-| `diracx-logic` | `diracx.logic.transformations`                                | `list_feedable_transformation_ids`, `feed_transformation`, `write_feeder_proposals`, `load_plugin`, `validate_plugin_args`, and the `Integer` feeder in `feeders/` |
-| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederSettings`, `FeederRetryPolicy`                                                                                 |
+| Package        | Where                                                         | What                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `diracx-core`  | `diracx.core.models.transformation`, `diracx.core.exceptions` | the proposals (`FeederInput`, `SetFeederState`, `NoMoreFeederInputs`), with the input fields shared with packers in `TransformationInput`; the `Feeder` Protocol, `InvalidFeederStateError` |
+| `diracx-db`    | `TransformationDB`                                            | `list_feedable_transformation_ids`, `get_transformation`, `insert_unassigned_inputs`, `set_feeder_state`, `set_feeder_enabled`                                                              |
+| `diracx-logic` | `diracx.logic.transformations`                                | `list_feedable_transformation_ids`, `feed_transformation`, `write_feeder_proposals`, `load_plugin`, `validate_plugin_args`, and the `Integer` feeder in `feeders/`                          |
+| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederSettings`, `FeederRetryPolicy`                                                                                                          |
 
 ## The sweep
 
@@ -59,11 +59,11 @@ The task asks for its database as `Annotated[TransformationDB, NoTransaction()]`
 | `FeederInput`        | adds it to the pending batch. If the batch is already full, the batch is first inserted and committed on its own. |
 | `SetFeederState`     | inserts the pending batch and replaces `FeederState`, in one transaction.                                         |
 | `NoMoreFeederInputs` | inserts the pending batch and clears `FeederEnabled`, in one transaction, then stops reading from the feeder.     |
-| anything else        | raises `ConfigurationError`, since the feeder has broken its contract.                                            |
+| anything else        | raises `TypeError`, since the feeder has broken its contract.                                                     |
 
 If the feeder ends without `NoMoreFeederInputs`, the inputs still pending are committed and the bookmark is left as it was.
 
-The result is that the stored bookmark is never ahead of the inputs it covers, since it commits with them or after them. Inputs can be ahead of the bookmark: a full batch is committed before the next `SetFeederState`, and a run that fails part way keeps the batches it committed. The next run starts again from the older bookmark and yields some inputs a second time, which is harmless because the core deduplicates them. A full batch is held back until the next input arrives, so a feeder that yields a bookmark straight after every thousandth input, as `Integer` does, gets each batch committed together with its bookmark.
+The result is that the stored bookmark is never ahead of the inputs it covers, since it commits with them or after them. Inputs can be ahead of the bookmark: a full batch is committed before the next `SetFeederState`, and a run that fails part way keeps the batches it committed. The next run starts again from the older bookmark and yields some inputs a second time, which is harmless because the core deduplicates them. The two sizes are independent: how many inputs are committed at once is the core's `input_batch_size`, while how often a bookmark is stored is up to the feeder. A full batch is held back until the next input arrives, so a feeder whose bookmark interval equals `input_batch_size`, as `Integer`'s does by default, gets each batch committed together with its bookmark.
 
 ### Deduplication
 
@@ -83,8 +83,9 @@ A run that finds a lock held is put back by the worker and tried again 5 seconds
 `FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`, from 30 seconds, `max_retries=3`), except for errors that would fail the same way on every attempt and need an operator instead:
 
 - `TransformationNotFoundError`: no transformation has the ID the run was given;
-- `ConfigurationError`: no feeder is registered under the name, it cannot be loaded, it does not match the contract, its arguments do not validate against its model, or it yields something other than a proposal;
-- `InvalidFeederStateError`: the feeder cannot read the stored bookmark.
+- `ConfigurationError`: no feeder is registered under the name, it cannot be loaded, it does not match the contract, or its arguments do not validate against its model;
+- `InvalidFeederStateError`: the feeder cannot read the stored bookmark;
+- `TypeError`: the feeder yields something other than a proposal.
 
 Whatever was committed before a failure stays, and the transformation stays feedable, so the next sweep schedules another run, which resumes from the last bookmark.
 
@@ -106,7 +107,7 @@ diracx-tasks call transformations:FeedTransformationTask --args '["0199c5a4-7c1e
 
 ## The `Integer` feeder
 
-DiracX ships one feeder, `Integer` (`diracx.logic.transformations.feeders.integer_feeder`). It issues seeds, inputs whose descriptor is `{"seed": n}`, from its bookmark `next_seed` (0 on the first run) up to `max_count`, excluded. It yields a bookmark after every 1000 seeds, a last one at `max_count`, then `NoMoreFeederInputs`; run again after that, it yields only `NoMoreFeederInputs`. It ignores `scouting`, and raises `InvalidFeederStateError` if `next_seed` is not an integer.
+DiracX ships one feeder, `Integer` (`diracx.logic.transformations.feeders.integer_feeder`). It issues seeds, inputs whose descriptor is `{"seed": n}`, from its bookmark `next_seed` (0 on the first run) up to `max_count`, excluded. It yields a bookmark after every `BOOKMARK_INTERVAL` (1000) seeds, a last one at `max_count`, then `NoMoreFeederInputs`; run again after that, it yields only `NoMoreFeederInputs`. It ignores `scouting`, and raises `InvalidFeederStateError` if `next_seed` is not an integer. The bookmark interval is a constant of the plugin rather than one of its arguments, so the workgraph document cannot set it.
 
 ```yaml
 inputs:
@@ -126,8 +127,8 @@ inputs:
 
 ## Limitations
 
-- **Scouting.** Feeders are always called with `scouting=False`, as the task cannot yet read whether the transformation's workgraph is `Scouting`.
-- **Injected dependencies.** The task does not resolve `INJECTED` parameters yet, so `load_plugin()` refuses a feeder that declares one.
+- **Scouting.** Feeders are always called with `scouting=False`, as `feed_transformation()` cannot yet read whether the transformation's workgraph is `Scouting`.
+- **Injected dependencies.** `feed_transformation()` does not resolve `INJECTED` parameters yet, so `load_plugin()` refuses a feeder that declares one.
 - **The feeder is checked late.** Workgraph submission (`submit_workgraph()`) checks only the shape of the `dirac:Feeder` hint, not that a feeder of that name exists or that its arguments match the feeder's model. Either mistake is found by the first feeder run, which raises `ConfigurationError` and is not retried. The transformation stays feedable, though, so every later sweep schedules a new run that fails the same way, until the transformation is fixed or its feeder disabled.
 - **Queued runs.** Nothing stops the sweep from scheduling a run for a transformation that already has one waiting, and a run waiting on a lock is retried without limit. A feeder that runs for longer than the sweep interval therefore collects waiting runs.
 - **Feeders still to come.** The edge feeder that reads a producer's outputs ([#1087](https://github.com/DIRACGrid/diracx/issues/1087)), catalog feeders, the reconciliation action at `Finalizing`, the hooks that change `FeederArgs` or disable a feeder, the input counters of [DX-ADR-009](../../../adr/DX-ADR-009_counters.md), and pinning a feeder's version per transformation are all future work ([#1082](https://github.com/DIRACGrid/diracx/issues/1082)).
