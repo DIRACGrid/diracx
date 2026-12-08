@@ -98,3 +98,18 @@ async def test_incomplete_run_packed_on_flush_or_without_feeder():
     for kwargs in ({"flush": True}, {"feeder_active": False}):
         ids, proposals = await pack([{"Run": 1}], **kwargs)
         assert proposals == [ComputeParcel(input_ids=ids, metadata={"Run": 1})]
+
+
+def test_follows_the_packer_contract(monkeypatch):
+    """The shared loader accepts the example, as it would once registered."""
+    from types import SimpleNamespace
+
+    from diracx.logic.transformations import PACKER_KIND, load_plugin, plugins
+
+    entry_point = SimpleNamespace(load=lambda: by_run_packer)
+    monkeypatch.setattr(plugins, "select_from_extension", lambda **_: [entry_point])
+    plugins._load_plugin.cache_clear()
+    try:
+        assert load_plugin(PACKER_KIND, "ByRun") == (by_run_packer, ByRunPackerArgs)
+    finally:
+        plugins._load_plugin.cache_clear()
