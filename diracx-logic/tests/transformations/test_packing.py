@@ -16,6 +16,7 @@ from diracx.core.models.transformation import (
     DataParcel,
     DelayInput,
     InputStatus,
+    PackingSummary,
     TransformationKind,
     TransformationStatus,
 )
@@ -446,7 +447,7 @@ async def test_inactive_transformation_is_skipped(
     await add_inputs(transformation_db, transformation_id, 2)
     await set_transformation(transformation_db, status=TransformationStatus.PAUSED)
     summary = await pack(transformation_db, transformation_id, flush=True)
-    assert summary == packing.PackingSummary(skipped=True)
+    assert summary == PackingSummary(skipped=True)
 
 
 async def test_invalid_packer_args(transformation_db, transformation_id, use_packer):

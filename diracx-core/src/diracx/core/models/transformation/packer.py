@@ -147,3 +147,23 @@ class Packer(Protocol[ArgsT_contra]):
                 read-only.
         """
         ...
+
+
+class PackingSummary(BaseModel, allow_inf_nan=False):
+    """What one run of a transformation's packer did.
+
+    Attributes:
+        skipped: Whether the transformation was not ``Active``, so nothing ran.
+        parcels_created: Parcels inserted.
+        inputs_assigned: Inputs moved to ``Assigned``.
+        inputs_problematic: Inputs moved to ``Problematic``.
+        inputs_delayed: Inputs given a ``DelayedUntil``.
+        inputs_left: Inputs claimed but left ``Unassigned`` by the packer.
+    """
+
+    skipped: bool = False
+    parcels_created: int = 0
+    inputs_assigned: int = 0
+    inputs_problematic: int = 0
+    inputs_delayed: int = 0
+    inputs_left: int = 0

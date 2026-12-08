@@ -28,6 +28,7 @@ from diracx.core.models.transformation import (
     DelayInput,
     PackerInput,
     PackerProposal,
+    PackingSummary,
     TransformationKind,
     TransformationStatus,
 )
@@ -46,26 +47,6 @@ CLAIM_BATCH_SIZE = 1000
 PARCEL_BATCH_SIZE = 500
 # Author recorded on the log rows the packer writes
 PACKER_AUTHOR = "TransformationPacker"
-
-
-class PackingSummary(BaseModel):
-    """What one packer invocation did.
-
-    Attributes:
-        skipped: Whether the transformation was not ``Active``, so nothing ran.
-        parcels_created: Parcels inserted.
-        inputs_assigned: Inputs moved to ``Assigned``.
-        inputs_problematic: Inputs moved to ``Problematic``.
-        inputs_delayed: Inputs given a ``DelayedUntil``.
-        inputs_left: Inputs claimed but left ``Unassigned`` by the packer.
-    """
-
-    skipped: bool = False
-    parcels_created: int = 0
-    inputs_assigned: int = 0
-    inputs_problematic: int = 0
-    inputs_delayed: int = 0
-    inputs_left: int = 0
 
 
 @dataclass

@@ -7,7 +7,6 @@ __all__ = [
     "PACKER_KIND",
     "CompiledWorkgraph",
     "FixedSizePackerArgs",
-    "PackingSummary",
     "PluginKind",
     "compile_workgraph",
     "fixed_size_packer",
@@ -20,7 +19,7 @@ __all__ = [
 ]
 
 from .packers import FixedSizePackerArgs, fixed_size_packer
-from .packing import PackingSummary, pack_transformation
+from .packing import pack_transformation
 from .parcels import set_parcel_status
 from .plugins import (
     FEEDER_KIND,
