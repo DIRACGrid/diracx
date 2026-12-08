@@ -6,11 +6,8 @@ from pathlib import Path
 import pytest
 
 from diracx.core.cwl import PolicyViolationError, check_policy
-from diracx.core.cwl.policy import (
-    MAX_DOCUMENT_BYTES,
-    MAX_INLINE_DEPTH,
-    MAX_PROCESS_BYTES,
-)
+from diracx.core.cwl.identity import MAX_INLINE_DEPTH
+from diracx.core.cwl.policy import MAX_DOCUMENT_BYTES, MAX_PROCESS_BYTES
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mc-simulation.packed.json"
 

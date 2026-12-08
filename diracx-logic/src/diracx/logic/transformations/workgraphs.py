@@ -444,9 +444,14 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
         raise InvalidWorkgraphError(errors)
     assert wg_hint is not None and hint is not None and run is not None
 
-    process_id, process = ingest_process(
-        document, run if isinstance(run, str) else dict(run)
-    )
+    try:
+        process_id, process = ingest_process(
+            document, run if isinstance(run, str) else dict(run)
+        )
+    except ValueError as exc:
+        # Hashing refuses what the checks above let through, such as entries
+        # running one another in a chain too long to be read
+        raise InvalidWorkgraphError([str(exc)]) from exc
     requirements_id = None
     compiled_requirements: dict[bytes, dict[str, Any]] = {}
     if hint.requirements_template is not None:

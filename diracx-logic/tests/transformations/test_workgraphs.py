@@ -217,6 +217,30 @@ def test_policy_refuses_oversized_process():
     assert "bytes, more than" in error
 
 
+def test_entries_running_one_another_too_deeply():
+    """A chain of $graph entries passes the checks but cannot be hashed."""
+    document = simulation()
+    step_of(document)["run"] = "#chain0"
+    document["$graph"] += [
+        {
+            "class": "Workflow",
+            "id": f"#chain{i}",
+            "inputs": [],
+            "outputs": [],
+            "steps": [
+                {
+                    "id": f"#chain{i}/step",
+                    "run": f"#chain{i + 1}" if i < 4999 else "#gauss.cwl",
+                    "in": [],
+                    "out": [],
+                }
+            ],
+        }
+        for i in range(5000)
+    ]
+    assert errors_of(document) == ["the document is nested too deeply to be read"]
+
+
 def test_packed_without_main():
     document = simulation()
     main_of(document)["id"] = "#workgraph"
