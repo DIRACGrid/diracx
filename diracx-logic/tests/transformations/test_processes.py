@@ -20,11 +20,11 @@ from diracx.core.cwl import (
     entry_identity,
     subgraph,
 )
+from diracx.core.exceptions import DiracError, ProcessNotFoundError
 from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.schema import Processes
 from diracx.logic.transformations import processes
 from diracx.logic.transformations.processes import (
-    ProcessNotFoundError,
     StoredProcess,
     load_process,
     store_process,
@@ -172,8 +172,12 @@ async def test_loading_an_unknown_process_is_refused(
     transformation_db: TransformationDB,
 ):
     async with transformation_db as db:
-        with pytest.raises(ProcessNotFoundError):
+        with pytest.raises(ProcessNotFoundError) as e:
             await load_process(db, b"x" * 32)
+    # A domain error, which a router reports as the client's, not a 500
+    assert isinstance(e.value, DiracError)
+    assert e.value.process_id == b"x" * 32
+    assert e.value.detail == f"Process {(b'x' * 32).hex()} not found"
 
 
 async def test_a_stored_row_that_does_not_match_its_identity_is_refused(
