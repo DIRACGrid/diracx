@@ -20,7 +20,7 @@ from diracx.db.sql.transformation.schema import (
     Parcels,
     Transformations,
 )
-from diracx.logic.transformations import set_parcel_status
+from diracx.logic.transformations import reserve_compute_parcels, set_parcel_status
 
 
 @pytest.fixture
@@ -182,3 +182,42 @@ async def test_parcels_not_moved_do_not_move_inputs(
         )
         assert moved == []
         assert await input_states(db) == [(InputStatus.ASSIGNED, 0)]
+
+
+async def test_reserve_compute_parcels_takes_the_oldest_unassigned(
+    transformation_db: TransformationDB,
+):
+    async with transformation_db as db:
+        # An Assigned parcel, which must be left alone
+        assigned = await add_assigned_parcel(db, n_inputs=0)
+        transformation_id = (
+            await db.conn.execute(select(Parcels.transformation_id))
+        ).scalar_one()
+        unassigned = [uuid7() for _ in range(3)]
+        for parcel_id in unassigned:
+            await db.conn.execute(
+                insert(Parcels).values(
+                    parcel_id=parcel_id,
+                    transformation_id=transformation_id,
+                    kind=TransformationKind.COMPUTE,
+                    status=ParcelStatus.UNASSIGNED,
+                )
+            )
+
+        first = await reserve_compute_parcels("dummy", 2, transformation_db=db)
+        second = await reserve_compute_parcels("dummy", 2, transformation_db=db)
+        third = await reserve_compute_parcels("dummy", 2, transformation_db=db)
+
+        rows = (
+            await db.conn.execute(
+                select(Parcels.parcel_id, Parcels.status, Parcels.backend)
+            )
+        ).all()
+
+    assert first == unassigned[:2]
+    assert second == unassigned[2:]
+    assert third == []
+    assert {tuple(row) for row in rows} == {
+        (assigned, ParcelStatus.ASSIGNED, None),
+        *((parcel_id, ParcelStatus.RESERVED, "dummy") for parcel_id in unassigned),
+    }

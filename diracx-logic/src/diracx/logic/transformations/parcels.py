@@ -17,10 +17,12 @@ from collections.abc import Collection
 from uuid_utils import UUID
 
 from diracx.core.exceptions import InvalidParcelTransitionError
+from diracx.core.models.search import ScalarSearchOperator, SortDirection
 from diracx.core.models.transformation import (
     PARCEL_TRANSITIONS,
     InputStatus,
     ParcelStatus,
+    TransformationKind,
 )
 from diracx.db.sql import TransformationDB
 
@@ -39,6 +41,57 @@ _INPUT_OUTCOMES: dict[ParcelStatus, tuple[InputStatus, bool]] = {
     ParcelStatus.FAILED: (InputStatus.FAILED, True),
     ParcelStatus.CANCELLED: (InputStatus.NOT_PROCESSED, False),
 }
+
+
+async def reserve_compute_parcels(
+    backend: str, limit: int, *, transformation_db: TransformationDB
+) -> list[UUID]:
+    """Reserve the oldest ``Unassigned`` compute parcels for a backend.
+
+    The parcels are taken oldest first: the parcel identifier is a UUIDv7, so
+    key order is creation order, the order the dispatcher claims in
+    (DX-ADR-003). The move to ``Reserved`` is a compare-and-set (see
+    :func:`set_parcel_status`), so two callers racing for the same parcels
+    never both reserve one.
+
+    Args:
+        backend: Name of the backend the parcels are reserved for, recorded
+            on each of them.
+        limit: Maximum number of parcels to reserve.
+        transformation_db: Database, in a transaction of the caller.
+
+    Returns:
+        The parcels that were reserved, which may be fewer than those found
+        if another caller reserved some first.
+    """
+    _, parcels = await transformation_db.search_parcels(
+        ["ParcelID"],
+        [
+            {
+                "parameter": "Status",
+                "operator": ScalarSearchOperator.EQUAL,
+                "value": ParcelStatus.UNASSIGNED,
+            },
+            {
+                "parameter": "Kind",
+                "operator": ScalarSearchOperator.EQUAL,
+                "value": TransformationKind.COMPUTE,
+            },
+        ],
+        [{"parameter": "ParcelID", "direction": SortDirection.ASC}],
+        per_page=limit,
+        page=1,
+    )
+    parcel_ids = [parcel["ParcelID"] for parcel in parcels]
+    if not parcel_ids:
+        return []
+    return await set_parcel_status(
+        parcel_ids,
+        ParcelStatus.UNASSIGNED,
+        ParcelStatus.RESERVED,
+        transformation_db=transformation_db,
+        backend=backend,
+    )
 
 
 async def set_parcel_status(

@@ -11,6 +11,7 @@ __all__ = [
     "compile_workgraph",
     "fixed_size_packer",
     "load_plugin",
+    "reserve_compute_parcels",
     "set_parcel_status",
     "start_workgraph",
     "submit_workgraph",
@@ -18,7 +19,7 @@ __all__ = [
 ]
 
 from .packers import FixedSizePackerArgs, fixed_size_packer
-from .parcels import set_parcel_status
+from .parcels import reserve_compute_parcels, set_parcel_status
 from .plugins import (
     FEEDER_KIND,
     PACKER_KIND,

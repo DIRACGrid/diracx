@@ -36,11 +36,10 @@ from typing import Annotated
 from pydantic import NonNegativeInt, PositiveInt
 from uuid_utils import UUID
 
-from diracx.core.models.search import ScalarSearchOperator, SortDirection
-from diracx.core.models.transformation import ParcelStatus, TransformationKind
+from diracx.core.models.transformation import ParcelStatus
 from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
-from diracx.logic.transformations import set_parcel_status
+from diracx.logic.transformations import reserve_compute_parcels, set_parcel_status
 from diracx.tasks.plumbing.base_task import BaseTask, PeriodicBaseTask
 from diracx.tasks.plumbing.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
@@ -112,40 +111,16 @@ class DummyComputeBackendMonitorTask(PeriodicBaseTask):
             The number of parcels submitted.
         """
         async with transformation_db:
-            # The oldest first: the parcel identifier is a UUIDv7, so key
-            # order is creation order, the order the dispatcher claims in
-            # (DX-ADR-003)
-            _, parcels = await transformation_db.search_parcels(
-                ["ParcelID"],
-                [
-                    {
-                        "parameter": "Status",
-                        "operator": ScalarSearchOperator.EQUAL,
-                        "value": ParcelStatus.UNASSIGNED,
-                    },
-                    {
-                        "parameter": "Kind",
-                        "operator": ScalarSearchOperator.EQUAL,
-                        "value": TransformationKind.COMPUTE,
-                    },
-                ],
-                [{"parameter": "ParcelID", "direction": SortDirection.ASC}],
-                per_page=_settings.max_parcels_per_cycle,
-                page=1,
-            )
-            parcel_ids = [parcel["ParcelID"] for parcel in parcels]
-            if not parcel_ids:
-                return 0
-
             # Claim: only the parcels still Unassigned are reserved, so a
             # concurrent monitor cannot claim the same ones
-            reserved = await set_parcel_status(
-                parcel_ids,
-                ParcelStatus.UNASSIGNED,
-                ParcelStatus.RESERVED,
+            reserved = await reserve_compute_parcels(
+                BACKEND_NAME,
+                _settings.max_parcels_per_cycle,
                 transformation_db=transformation_db,
-                backend=BACKEND_NAME,
             )
+            if not reserved:
+                return 0
+
             # Submit: a real backend's submit() would run here, and Reserved
             # would be committed on its own beforehand to bound what a crash
             # can double-submit (DX-ADR-003). Submitting to the dummy cannot
