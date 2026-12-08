@@ -103,7 +103,7 @@ async def test_insert_workgraph_with_requirements(transformation_db):
     requirements_id = hash_json(requirements)
     transformation = new_transformation(requirements_template_id=requirements_id)
     async with transformation_db as db:
-        await db.insert_requirements(requirements_id, requirements)
+        await db.insert_requirements({requirements_id: requirements})
         await insert_workgraph(db, transformation)
     async with transformation_db as db:
         assert await db.get_compute_facet(transformation.transformation_id) == (

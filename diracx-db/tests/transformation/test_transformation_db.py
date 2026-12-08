@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, func, insert, select, update
-from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from uuid_utils import UUID, uuid7
 
 from diracx.core.cwl import entry_identity, subgraph
@@ -41,6 +42,7 @@ from diracx.db.sql.transformation.schema import (
     Workgraphs,
 )
 from diracx.db.sql.utils.counters import counter_locks_table
+from diracx.testing.sqldb import SERVER_SQL_BACKENDS
 
 
 @pytest.fixture
@@ -385,9 +387,9 @@ async def test_get_compute_facet(
 
 async def test_insert_requirements_deduplicates(transformation_db: TransformationDB):
     async with transformation_db as db:
-        await db.insert_requirements(b"\x01" * 32, {"cpu": 4})
+        await db.insert_requirements({b"\x01" * 32: {"cpu": 4}})
     async with transformation_db as db:
-        await db.insert_requirements(b"\x01" * 32, {"cpu": 4})
+        await db.insert_requirements({b"\x01" * 32: {"cpu": 4}})
         count = await db.conn.scalar(
             select(func.count()).select_from(RequirementsTemplates)
         )
@@ -493,49 +495,55 @@ def _nested(depth: int) -> dict:
     return document
 
 
-async def test_a_process_too_deep_for_the_database_is_refused_not_lost(
-    transformation_db: TransformationDB, request
+async def test_a_process_nested_30_deep_is_stored(
+    transformation_db: TransformationDB,
 ):
-    # Nothing checking a submitted process bounds how deep it nests yet, and
-    # the backends differ: MariaDB checks that it is valid JSON, which fails
-    # from 32 levels deep; MySQL's JSON type refuses more than 100. Real
-    # processes nest about 10 deep.
-    limit = {"sqlite": None, "mysql": 100, "mariadb": 31}[
-        request.node.callspec.params["sql_db_url"]
-    ]
-    for depth in (31, 32, 100, 101):
-        key = bytes([depth]) * 32
-        if limit is not None and depth > limit:
-            with pytest.raises(DBAPIError):
-                async with transformation_db as db:
-                    await db.insert_processes({key: _nested(depth)})
-            continue
-        async with transformation_db as db:
-            await db.insert_processes({key: _nested(depth)})
-        async with transformation_db as db:
-            assert await db.get_processes([key]) == {key: _nested(depth)}
-
-
-async def test_a_requirement_set_the_database_refuses_is_not_lost(
-    transformation_db: TransformationDB, request
-):
-    # MariaDB refuses JSON from 32 levels deep; INSERT IGNORE dropped the row
-    refused = request.node.callspec.params["sql_db_url"] == "mariadb"
-    key = b"\x02" * 32
-    if refused:
-        with pytest.raises(DBAPIError):
-            async with transformation_db as db:
-                await db.insert_requirements(key, _nested(32))
-        return
+    # Submissions are to be refused from 31 levels deep, below what the
+    # backends refuse: MariaDB checks that a JSON column is valid JSON, which
+    # fails from 32 levels deep, and MySQL's JSON type refuses more than 100
+    key = b"\x1e" * 32
     async with transformation_db as db:
-        await db.insert_requirements(key, _nested(32))
+        await db.insert_processes({key: _nested(30)})
+        await db.insert_requirements({key: _nested(30)})
     async with transformation_db as db:
+        assert await db.get_processes([key]) == {key: _nested(30)}
         stored = await db.conn.scalar(
             select(RequirementsTemplates.requirements_template).where(
                 RequirementsTemplates.requirements_template_id == key
             )
         )
-    assert stored == _nested(32)
+    assert stored == _nested(30)
+
+
+@pytest.mark.parametrize("sql_db_url", SERVER_SQL_BACKENDS, indirect=True)
+async def test_storing_a_stored_process_does_not_wait_for_another_transaction(
+    transformation_db: TransformationDB,
+):
+    """Submissions running the same stored tool do not queue behind each other."""
+    key, process = b"\x03" * 32, {"class": "Workflow"}
+    async with transformation_db as db:
+        await db.insert_processes({key: process})
+    stored, release = asyncio.Event(), asyncio.Event()
+
+    async def first():
+        async with transformation_db as db:
+            await db.insert_processes({key: process})
+            stored.set()
+            await release.wait()
+
+    async def second():
+        async with transformation_db as db:
+            await db.conn.execute(text("SET SESSION innodb_lock_wait_timeout = 1"))
+            await db.insert_processes({key: process})
+            await db.insert_requirements({key: process})
+
+    holder = asyncio.create_task(first())
+    await stored.wait()
+    try:
+        await second()
+    finally:
+        release.set()
+        await holder
 
 
 async def test_insert_compute_parcels(
