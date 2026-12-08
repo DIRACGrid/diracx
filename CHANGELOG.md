@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0](https://github.com/DIRACGrid/diracx/compare/v0.8.0...v0.9.0) (2026-12-08)
+
+
+### Features
+
+* allow to configure the sqlalchemy connection pool size and fix its handling ([#1090](https://github.com/DIRACGrid/diracx/issues/1090)) ([e2ef3b9](https://github.com/DIRACGrid/diracx/commit/e2ef3b98cdd3f019c4b61162ca27dbb35a7ab0ba))
+* **core:** add a shared base for feeder and packer inputs ([#1209](https://github.com/DIRACGrid/diracx/issues/1209)) ([fb4ed69](https://github.com/DIRACGrid/diracx/commit/fb4ed69925f7dfa9dbf62ea97a298b2ea02d8766))
+* **core:** allow to use a specific CA_PATH with OTEL ([#1217](https://github.com/DIRACGrid/diracx/issues/1217)) ([25d3800](https://github.com/DIRACGrid/diracx/commit/25d380006d092aa0cf0489d294d72ed18d523bb6))
+* **db:** implement journaled counter operations ([#1164](https://github.com/DIRACGrid/diracx/issues/1164)) ([e8cea1c](https://github.com/DIRACGrid/diracx/commit/e8cea1c84db3f9181ed2a2e95b2411586a6e8785))
+* **db:** split long IN lists into chunks ([#1176](https://github.com/DIRACGrid/diracx/issues/1176)) ([10a0164](https://github.com/DIRACGrid/diracx/commit/10a01645d6fda8835ad5805d7e4925bb3bd9f8f3))
+* **logic:** feeder materialiser and Integer feeder ([#1146](https://github.com/DIRACGrid/diracx/issues/1146)) ([319ec18](https://github.com/DIRACGrid/diracx/commit/319ec18ffd40a42fa1fe2952e3b083fc875946fb))
+* **logic:** plugins contract for feeders/packers ([#1186](https://github.com/DIRACGrid/diracx/issues/1186)) ([41edf65](https://github.com/DIRACGrid/diracx/commit/41edf6576d6c9538c89d83b89d2c65c79f4f59e4))
+
+
+### Bug Fixes
+
+* **core:** refuse malformed CWL documents instead of crashing ([#1245](https://github.com/DIRACGrid/diracx/issues/1245)) ([c0ad731](https://github.com/DIRACGrid/diracx/commit/c0ad73137a072e5973477ef7cea7832ecbe7e9e2))
+* **deps:** make pre-commit pass with blacken-docs 1.21.0 (fixes [#1401](https://github.com/DIRACGrid/diracx/issues/1401)) ([#1402](https://github.com/DIRACGrid/diracx/issues/1402)) ([7221714](https://github.com/DIRACGrid/diracx/commit/7221714098ecfb224ab75066f29fc38b44044cf5))
+* **gubbins:** make the Trivial packer follow the plugin contract ([#1262](https://github.com/DIRACGrid/diracx/issues/1262)) ([3d1c72b](https://github.com/DIRACGrid/diracx/commit/3d1c72bc024ce3358e58581fed81769f1d3f69a4))
+
 ## [0.8.0](https://github.com/DIRACGrid/diracx/compare/v0.7.0...v0.8.0) (2026-12-01)
 
 
