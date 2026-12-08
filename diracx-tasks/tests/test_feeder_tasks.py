@@ -1,4 +1,8 @@
-"""Tests for the transformation feeder tasks."""
+"""Tests for the transformation feeder tasks.
+
+What a feeder run does is tested in diracx-logic, with ``feed_transformation``;
+these check the scheduling around it.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,11 @@ from pydantic import ValidationError
 from sqlalchemy import event, func, insert, select
 from uuid_utils import UUID, uuid7
 
-from diracx.core.exceptions import ConfigurationError, InvalidFeederStateError
+from diracx.core.exceptions import (
+    ConfigurationError,
+    InvalidFeederStateError,
+    TransformationNotFoundError,
+)
 from diracx.core.models.transformation import (
     InputStatus,
     TransformationKind,
@@ -150,81 +158,13 @@ async def test_feed_runs_the_feeder_until_exhausted(
         assert await count_inputs(db, transformation_id) == 3
 
 
-async def test_feed_resumes_from_the_bookmark(transformation_db: TransformationDB):
-    async with transformation_db as db:
-        transformation_id = await add_transformation(
-            db, feeder_args={"max_count": 5}, feeder_state={"next_seed": 3}
-        )
-
-    assert await feed(transformation_db, transformation_id) is True
-
-    async with transformation_db as db:
-        assert await count_inputs(db, transformation_id) == 2
-        transformation = await db.get_transformation(transformation_id)
-    assert transformation["feeder_state"] == {"next_seed": 5}
-
-
-@pytest.mark.parametrize(
-    "columns",
-    [
-        {"status": TransformationStatus.PAUSED},
-        {"feeder_enabled": False},
-        {"feeder": None},
-    ],
-    ids=["not-active", "feeder-disabled", "no-feeder"],
-)
 async def test_feed_skips_a_transformation_no_longer_feedable(
-    transformation_db: TransformationDB, columns
+    transformation_db: TransformationDB,
 ):
     async with transformation_db as db:
-        transformation_id = await add_transformation(db, **columns)
+        transformation_id = await add_transformation(db, feeder_enabled=False)
 
     assert await feed(transformation_db, transformation_id) is False
-    async with transformation_db as db:
-        assert await count_inputs(db, transformation_id) == 0
-
-
-async def test_feed_skips_a_missing_transformation(
-    transformation_db: TransformationDB,
-):
-    assert await feed(transformation_db, uuid7()) is False
-
-
-async def test_feed_unknown_feeder_is_a_configuration_error(
-    transformation_db: TransformationDB,
-):
-    async with transformation_db as db:
-        transformation_id = await add_transformation(db, feeder="DoesNotExist")
-
-    with pytest.raises(ConfigurationError, match="No feeder named 'DoesNotExist'"):
-        await feed(transformation_db, transformation_id)
-
-
-async def test_feed_invalid_arguments_are_a_configuration_error(
-    transformation_db: TransformationDB,
-):
-    async with transformation_db as db:
-        transformation_id = await add_transformation(db, feeder_args={"max_count": 0})
-
-    with pytest.raises(
-        ConfigurationError, match="Invalid arguments for feeder 'Integer'"
-    ) as e:
-        await feed(transformation_db, transformation_id)
-    assert isinstance(e.value.__cause__, ValidationError)
-
-
-async def test_feed_unreadable_bookmark_is_reported(
-    transformation_db: TransformationDB,
-):
-    async with transformation_db as db:
-        transformation_id = await add_transformation(
-            db, feeder_state={"next_seed": "3"}
-        )
-
-    with pytest.raises(InvalidFeederStateError):
-        await feed(transformation_db, transformation_id)
-    async with transformation_db as db:
-        assert await count_inputs(db, transformation_id) == 0
 
 
 @pytest.mark.parametrize(
@@ -232,9 +172,10 @@ async def test_feed_unreadable_bookmark_is_reported(
     [
         (ConfigurationError("No feeder named 'Typo'"), False),
         (InvalidFeederStateError({"next_seed": "3"}), False),
+        (TransformationNotFoundError(uuid7()), False),
         (RuntimeError("Database went away"), True),
     ],
-    ids=["configuration", "bookmark", "transient"],
+    ids=["configuration", "bookmark", "not-found", "transient"],
 )
 def test_feed_is_retried_only_after_a_transient_error(exception, retried):
     retry_at = FeedTransformationTask.retry_policy.schedule_retry(1, exception)

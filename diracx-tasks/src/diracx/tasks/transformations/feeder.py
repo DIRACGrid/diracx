@@ -2,19 +2,19 @@
 
 * :class:`FeederSweepTask` runs periodically and schedules one
   :class:`FeedTransformationTask` per transformation whose feeder may run;
-* :class:`FeedTransformationTask` runs one transformation's feeder plugin and
-  writes what it yields: new ``Unassigned`` inputs, bookmark updates, and the
-  end of its feed.
+* :class:`FeedTransformationTask` runs one transformation's feeder once.
+
+The feeding itself is ``diracx.logic.transformations``'s: these tasks decide
+when it runs, which locks it holds, and whether a failed run is retried.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import logging
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import PositiveInt, ValidationError
+from pydantic import PositiveInt
 from uuid_utils import UUID
 
 from diracx.core.exceptions import (
@@ -22,14 +22,11 @@ from diracx.core.exceptions import (
     InvalidFeederStateError,
     TransformationNotFoundError,
 )
-from diracx.core.models.transformation import TransformationStatus
 from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
 from diracx.logic.transformations import (
-    FEEDER_KIND,
     feed_transformation,
-    load_plugin,
-    validate_plugin_args,
+    list_feedable_transformation_ids,
 )
 from diracx.tasks.plumbing.base_task import BaseTask, PeriodicBaseTask
 from diracx.tasks.plumbing.depends import NoTransaction
@@ -38,8 +35,6 @@ from diracx.tasks.plumbing.lock_registry import TRANSFORMATION
 from diracx.tasks.plumbing.locks import BaseLock, MutexLock, SharedRWLock
 from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
-
-logger = logging.getLogger(__name__)
 
 
 class FeederSettings(ServiceSettingsBase):
@@ -63,8 +58,9 @@ _settings = FeederSettings()
 class FeederRetryPolicy(ExponentialBackoff):
     """Retry a feeder run, unless retrying cannot change its outcome.
 
-    A missing or broken plugin, invalid arguments and an unreadable bookmark
-    fail the same way on every attempt: they need an operator, not a retry.
+    A missing transformation, a missing or broken plugin, invalid arguments
+    and an unreadable bookmark fail the same way on every attempt: they need
+    an operator, not a retry.
     """
 
     def schedule_retry(self, attempt: int, exception: Exception) -> datetime | None:
@@ -77,7 +73,14 @@ class FeederRetryPolicy(ExponentialBackoff):
         Returns:
             The time of the next retry, or None if the run is not retried.
         """
-        if isinstance(exception, (ConfigurationError, InvalidFeederStateError)):
+        if isinstance(
+            exception,
+            (
+                ConfigurationError,
+                InvalidFeederStateError,
+                TransformationNotFoundError,
+            ),
+        ):
             return None
         return super().schedule_retry(attempt, exception)
 
@@ -105,7 +108,7 @@ class FeederSweepTask(PeriodicBaseTask):
         Returns:
             The number of feeder runs scheduled.
         """
-        transformation_ids = await transformation_db.list_feedable_transformation_ids()
+        transformation_ids = await list_feedable_transformation_ids(transformation_db)
         for transformation_id in transformation_ids:
             await FeedTransformationTask(
                 transformation_id=str(transformation_id)
@@ -115,11 +118,11 @@ class FeederSweepTask(PeriodicBaseTask):
 
 @dataclasses.dataclass
 class FeedTransformationTask(BaseTask):
-    """Run one transformation's feeder and write what it yields.
+    """Run one transformation's feeder once, with ``feed_transformation``.
 
-    The transformation is read again when the run starts, since it may have
-    changed since the sweep listed it: a run for a transformation that is no
-    longer ``Active``, or whose feeder is no longer enabled, does nothing.
+    The transformation may have changed since the sweep listed it: a run for
+    one that is no longer ``Active``, or whose feeder is no longer enabled,
+    does nothing.
     """
 
     priority = Priority.NORMAL
@@ -148,65 +151,17 @@ class FeedTransformationTask(BaseTask):
 
     async def execute(
         self,
-        # feed_transformation opens one transaction per batch itself
+        # feed_transformation opens its own transactions
         transformation_db: Annotated[TransformationDB, NoTransaction()],
     ) -> bool:
-        """Run the feeder plugin and write its inputs, bookmark and end of feed.
+        """Run the transformation's feeder once.
 
         Args:
-            transformation_db: Transformation database, whose transactions are
-                managed here.
+            transformation_db: Transformation database, not in a transaction.
 
         Returns:
             True if the feeder ran, False if the transformation was skipped.
-
-        Raises:
-            ConfigurationError: If the feeder plugin cannot be loaded, or the
-                transformation's feeder arguments do not match its model.
         """
-        transformation_id = UUID(self.transformation_id)
-        try:
-            async with transformation_db:
-                transformation = await transformation_db.get_transformation(
-                    transformation_id
-                )
-        except TransformationNotFoundError:
-            logger.warning(
-                "Transformation %s no longer exists, skipping", transformation_id
-            )
-            return False
-
-        feeder_name = transformation["feeder"]
-        if (
-            transformation["status"] != TransformationStatus.ACTIVE
-            or not feeder_name
-            or not transformation["feeder_enabled"]
-        ):
-            logger.info(
-                "Transformation %s is no longer feedable, skipping", transformation_id
-            )
-            return False
-
-        feeder, _ = load_plugin(FEEDER_KIND, feeder_name)
-        try:
-            feeder_args = validate_plugin_args(
-                FEEDER_KIND, feeder_name, transformation["feeder_args"]
-            )
-        except ValidationError as e:
-            raise ConfigurationError(
-                f"Invalid arguments for feeder {feeder_name!r} "
-                f"of transformation {transformation_id}: {e}"
-            ) from e
-
-        logger.info(
-            "Running feeder %s for transformation %s", feeder_name, transformation_id
+        return await feed_transformation(
+            transformation_db, UUID(self.transformation_id)
         )
-        yields = feeder(
-            feeder_args=feeder_args,
-            feeder_state=transformation["feeder_state"] or {},
-            # TODO: pass whether the workgraph is scouting, once the
-            # transformation's workgraph status can be read here
-            scouting=False,
-        )
-        await feed_transformation(transformation_id, yields, transformation_db)
-        return True
