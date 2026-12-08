@@ -10,47 +10,49 @@ Each transformation row stores which feeder it uses (`Feeder`), that feeder's ar
 
 ```text
 FeederSweepTask (periodic)
-  → list the transformations that are Active, have a Feeder, and FeederEnabled
+  → list_feedable_transformation_ids(): the transformations that are Active,
+    have a Feeder, and FeederEnabled
   → schedule one FeedTransformationTask per transformation
 
 FeedTransformationTask(transformation_id)
   → hold the transformation's feeder mutex and shared status lock
-  → read the transformation again; skip it if it is no longer feedable
-  → load the feeder plugin and validate FeederArgs
-  → call the plugin with FeederArgs, FeederState and scouting=False
-  → feed_transformation(): write what the plugin yields
+  → feed_transformation(transformation_db, transformation_id)
+      → read the transformation again; skip it if it is no longer feedable
+      → load the feeder plugin and validate FeederArgs
+      → call the plugin with FeederArgs, FeederState and scouting=False
+      → write_feeder_proposals(): write what the plugin yields
 ```
 
-The code is split across the packages as usual:
+The code is split across the packages as usual. As with routers, the tasks hold no logic of their own: they decide when a run happens, which locks it holds and whether a failed run is retried, and call `diracx-logic` for the rest.
 
-| Package        | Where                                                         | What                                                                                                                           |
-| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `diracx-core`  | `diracx.core.models.transformation`, `diracx.core.exceptions` | the proposals (`FeederInput`, `SetFeederState`, `NoMoreFeederInputs`), the `Feeder` Protocol, `InvalidFeederStateError`        |
-| `diracx-db`    | `TransformationDB`                                            | `list_feedable_transformation_ids`, `get_transformation`, `insert_unassigned_inputs`, `set_feeder_state`, `set_feeder_enabled` |
-| `diracx-logic` | `diracx.logic.transformations`                                | `load_plugin`, `validate_plugin_args`, `feed_transformation`, and the `Integer` feeder in `feeders/`                           |
-| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederSettings`                                                                  |
+| Package        | Where                                                         | What                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `diracx-core`  | `diracx.core.models.transformation`, `diracx.core.exceptions` | the proposals (`FeederInput`, `SetFeederState`, `NoMoreFeederInputs`), the `Feeder` Protocol, `InvalidFeederStateError`                                            |
+| `diracx-db`    | `TransformationDB`                                            | `list_feedable_transformation_ids`, `get_transformation`, `insert_unassigned_inputs`, `set_feeder_state`, `set_feeder_enabled`                                     |
+| `diracx-logic` | `diracx.logic.transformations`                                | `list_feedable_transformation_ids`, `feed_transformation`, `write_feeder_proposals`, `load_plugin`, `validate_plugin_args`, and the `Integer` feeder in `feeders/` |
+| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederSettings`, `FeederRetryPolicy`                                                                                 |
 
 ## The sweep
 
-`FeederSweepTask` is a periodic task. It lists the feedable transformations with `list_feedable_transformation_ids()`, schedules one `FeedTransformationTask` for each, and returns how many it scheduled. Like every periodic task it holds a mutex on its own class, so only one sweep runs at a time.
+`FeederSweepTask` is a periodic task. It lists the feedable transformations with `list_feedable_transformation_ids()` from `diracx.logic.transformations`, schedules one `FeedTransformationTask` for each, and returns how many it scheduled. Like every periodic task it holds a mutex on its own class, so only one sweep runs at a time.
 
 The sweep does no feeding itself. One task per transformation, as DX-ADR-006 asks, means a slow feeder delays only its own transformation, while the workers feed many transformations in parallel.
 
 ## A feeder run
 
-`FeedTransformationTask` takes the ID of one transformation, as a string since task arguments are serialised with msgpack. It:
+`FeedTransformationTask` takes the ID of one transformation, as a string since task arguments are serialised with msgpack. Once it holds its [locks](#locks), it calls `feed_transformation()` from `diracx.logic.transformations` and returns its result. `feed_transformation()`:
 
-1. Reads the transformation again, in a short transaction of its own. Between the sweep and the run the transformation may have been deleted, left `Active`, or had its feeder disabled; the run then logs why and returns `False` without loading anything.
+1. Reads the transformation again, in a short transaction of its own. Between the sweep and the run the transformation may have left `Active`, or had its feeder unset or disabled; the run then logs why and returns `False` without loading anything. A transformation that does not exist raises `TransformationNotFoundError`.
 2. Loads the plugin named in `Feeder` with `load_plugin()`, from the `diracx.transformation.feeders` entry-point group, which also checks its signature against the `Feeder` Protocol. Loads are cached, so this happens once per worker process.
 3. Validates `FeederArgs` against the plugin's arguments model with `validate_plugin_args()`.
 4. Calls the plugin with the validated arguments, the stored bookmark (`{}` if there is none) and `scouting=False`.
-5. Hands the async iterator the plugin returns to `feed_transformation()`, and returns `True`.
+5. Hands the async iterator the plugin returns to `write_feeder_proposals()`, and returns `True`.
 
-The task asks for its database as `Annotated[TransformationDB, NoTransaction()]`, so the task framework opens no transaction around the run. `feed_transformation()` opens one per batch instead: a long run commits its progress as it goes, rather than holding a single transaction until the feeder is done.
+The task asks for its database as `Annotated[TransformationDB, NoTransaction()]`, so the task framework opens no transaction around the run. `feed_transformation()` opens its own instead: one to read the transformation, then one per batch of proposals, so a long run commits its progress as it goes rather than holding a single transaction until the feeder is done.
 
 ## Writing what the feeder yields
 
-`feed_transformation()` in `diracx.logic.transformations` writes the proposals of any feeder; it does not know which plugin produced them. It reads them in order and keeps the `FeederInput`s in a pending batch of at most `input_batch_size` (1000 by default):
+`write_feeder_proposals()`, in `diracx.logic.transformations.feeding`, writes the proposals of any feeder; it does not know which plugin produced them. It reads them in order and keeps the `FeederInput`s in a pending batch of at most `input_batch_size` (1000 by default):
 
 | The feeder yields    | The core                                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -78,8 +80,9 @@ A run that finds a lock held is put back by the worker and tried again 5 seconds
 
 ## Errors and retries
 
-`FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`, from 30 seconds, `max_retries=3`), except for two errors that would fail the same way on every attempt and need an operator instead:
+`FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`, from 30 seconds, `max_retries=3`), except for errors that would fail the same way on every attempt and need an operator instead:
 
+- `TransformationNotFoundError`: no transformation has the ID the run was given;
 - `ConfigurationError`: no feeder is registered under the name, it cannot be loaded, it does not match the contract, its arguments do not validate against its model, or it yields something other than a proposal;
 - `InvalidFeederStateError`: the feeder cannot read the stored bookmark.
 
