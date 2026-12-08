@@ -29,17 +29,18 @@ or retrying a completion task, never moves a parcel twice.
 from __future__ import annotations
 
 import dataclasses
-import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from pydantic import NonNegativeInt, PositiveInt
 from uuid_utils import UUID
 
-from diracx.core.models.transformation import ParcelStatus
 from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
-from diracx.logic.transformations import reserve_compute_parcels, set_parcel_status
+from diracx.logic.transformations import (
+    complete_on_dummy_backend,
+    submit_to_dummy_backend,
+)
 from diracx.tasks.plumbing.base_task import BaseTask, PeriodicBaseTask
 from diracx.tasks.plumbing.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
@@ -47,12 +48,6 @@ from diracx.tasks.plumbing.lock_registry import PARCEL
 from diracx.tasks.plumbing.locks import BaseLock, MutexLock
 from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
-
-logger = logging.getLogger(__name__)
-
-# Recorded in Parcels.Backend, so the dummy's parcels can be told apart from
-# those of real backends
-BACKEND_NAME = "dummy"
 
 
 class DummyComputeBackendSettings(ServiceSettingsBase):
@@ -96,43 +91,23 @@ class DummyComputeBackendMonitorTask(PeriodicBaseTask):
 
     async def execute(
         self,
-        # The transaction is managed here: it must be committed before the
-        # completion tasks are scheduled, or a worker could pick one up
-        # before the parcel it completes is visible as Assigned
+        # submit_to_dummy_backend commits its own transaction: it must be
+        # committed before the completion tasks are scheduled, or a worker
+        # could pick one up before the parcel it completes is visible as
+        # Assigned
         transformation_db: Annotated[TransformationDB, NoTransaction()],
     ) -> int:
         """Claim unassigned compute parcels, submit them and schedule their completion.
 
         Args:
-            transformation_db: Transformation database, whose transaction is
-                managed here.
+            transformation_db: Transformation database, not in a transaction.
 
         Returns:
             The number of parcels submitted.
         """
-        async with transformation_db:
-            # Claim: only the parcels still Unassigned are reserved, so a
-            # concurrent monitor cannot claim the same ones
-            reserved = await reserve_compute_parcels(
-                BACKEND_NAME,
-                _settings.max_parcels_per_cycle,
-                transformation_db=transformation_db,
-            )
-            if not reserved:
-                return 0
-
-            # Submit: a real backend's submit() would run here, and Reserved
-            # would be committed on its own beforehand to bound what a crash
-            # can double-submit (DX-ADR-003). Submitting to the dummy cannot
-            # fail and has no side effect, so both steps share a transaction.
-            submitted = await set_parcel_status(
-                reserved,
-                ParcelStatus.RESERVED,
-                ParcelStatus.ASSIGNED,
-                transformation_db=transformation_db,
-            )
-
-        logger.info("Submitted %d parcel(s) to the dummy backend", len(submitted))
+        submitted = await submit_to_dummy_backend(
+            _settings.max_parcels_per_cycle, transformation_db=transformation_db
+        )
         # A crash between the commit above and the end of this loop leaves
         # parcels Assigned with no completion task; reconciling such parcels
         # is an open issue of DX-ADR-003 for real backends too
@@ -182,25 +157,6 @@ class DummyComputeBackendTask(BaseTask):
             True if the parcel was completed, False if it was no longer
             ``Assigned`` and was skipped.
         """
-        parcel_id = UUID(self.parcel_id)
-        logger.info("Simulating the completion of parcel %s", parcel_id)
-        # The backend reports the work finished...
-        completing = await set_parcel_status(
-            [parcel_id],
-            ParcelStatus.ASSIGNED,
-            ParcelStatus.COMPLETING,
-            transformation_db=transformation_db,
+        return await complete_on_dummy_backend(
+            UUID(self.parcel_id), transformation_db=transformation_db
         )
-        if not completing:
-            # Already completed by an earlier run, or moved by someone else
-            # (an operator, a cancellation): nothing left for the dummy to do
-            logger.info("Parcel %s is no longer Assigned, skipping", parcel_id)
-            return False
-        # ...and, there being no outputs to register, the outcome is recorded
-        await set_parcel_status(
-            completing,
-            ParcelStatus.COMPLETING,
-            ParcelStatus.DONE,
-            transformation_db=transformation_db,
-        )
-        return True
