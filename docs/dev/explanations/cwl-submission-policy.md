@@ -44,7 +44,9 @@ in.
     `cwltool --pack` makes an entry of every process a step runs, so real
     documents nest a handful at most; a small document could otherwise nest
     enough of them to exhaust the stack of whatever reads it. A document
-    nested too deeply to be read at all is refused outright.
+    nested too deeply to be read at all is refused outright. On submission,
+    `check_self_contained` has already refused any document nested more than
+    30 levels deep, which allows fewer inline bodies than this.
 
 The lists are kept narrow on purpose: accepting more later is safe, but
 refusing what was accepted would break documents already stored.

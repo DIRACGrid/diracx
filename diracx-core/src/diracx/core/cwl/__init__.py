@@ -4,6 +4,7 @@ from __future__ import annotations
 
 __all__ = [
     "DIRAC_NAMESPACE",
+    "MAX_JSON_DEPTH",
     "Component",
     "DiracHints",
     "NotSelfContainedError",
@@ -14,17 +15,20 @@ __all__ = [
     "dirac_items",
     "entry_identity",
     "format_reference",
+    "json_depth",
     "subgraph",
 ]
 
 from .hints import DIRAC_NAMESPACE, DiracHints, dirac_items
 from .identity import (
+    MAX_JSON_DEPTH,
     Component,
     NotSelfContainedError,
     check_self_contained,
     decompose,
     entry_identity,
     format_reference,
+    json_depth,
     subgraph,
 )
 from .policy import PolicyViolationError, check_policy

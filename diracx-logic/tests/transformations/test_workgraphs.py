@@ -265,6 +265,32 @@ def test_entries_running_one_another_too_deeply():
     ]
 
 
+def deeper(value: Any, levels: int) -> Any:
+    for _ in range(levels):
+        value = {"a": value}
+    return value
+
+
+def test_a_document_nested_too_deeply_is_refused():
+    """Refused before anything is stored, whatever the database's limit."""
+    document, hints = simulation()
+    main_of(document)["inputs"][0]["default"] = deeper("x", 40)
+    (error,) = errors_of(document, hints)
+    assert "levels deep, more than the 30 accepted" in error
+
+
+def test_hints_nested_too_deeply_are_refused():
+    """They are stored too, as requirement templates and annotations."""
+    document, hints = simulation()
+    # The hints, an owner, a hint: its fields are three levels down
+    hints["#main"]["Workgraph"]["deep"] = deeper("x", 27)
+    assert errors_of(document, hints) == [
+        "the hints are nested 31 levels deep, more than the 30 accepted"
+    ]
+    hints["#main"]["Workgraph"]["deep"] = deeper("x", 26)
+    assert not any("levels deep" in error for error in errors_of(document, hints))
+
+
 def test_packed_without_main():
     document, hints = simulation()
     main_of(document)["id"] = "#workgraph"
