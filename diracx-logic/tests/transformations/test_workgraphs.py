@@ -344,6 +344,25 @@ def test_inline_run_of_graph_entries():
     assert error.startswith("steps.MCSimulation.run: an inline process running")
 
 
+def test_inline_run_of_graph_entries_nested_deeper():
+    """Found however deep the inline workflow running a $graph entry is."""
+    document = simulation()
+    inner = {
+        "class": "Workflow",
+        "inputs": [],
+        "outputs": [],
+        "steps": [{"id": "#inner/gauss", "run": "#gauss.cwl", "in": [], "out": []}],
+    }
+    step_of(document)["run"] = {
+        "class": "Workflow",
+        "inputs": [],
+        "outputs": [],
+        "steps": [{"id": "#outer/inner", "run": inner, "in": [], "out": []}],
+    }
+    (error,) = errors_of(document)
+    assert error.startswith("steps.MCSimulation.run: an inline process running")
+
+
 def test_unknown_source():
     document = simulation()
     step_of(document)["in"][0]["source"] = "#main/nothing"

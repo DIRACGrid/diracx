@@ -121,6 +121,18 @@ def _process(
     return entry_identity(process, run.get("id", MAIN_ENTRY)), process
 
 
+def _runs_graph_entries(process: Mapping[str, Any]) -> bool:
+    """Whether an inline process runs a ``$graph`` entry, however deep."""
+    steps = process.get("steps", [])
+    for step in steps.values() if isinstance(steps, Mapping) else steps:
+        run = step.get("run") if isinstance(step, Mapping) else None
+        if isinstance(run, str):
+            return True
+        if isinstance(run, Mapping) and _runs_graph_entries(run):
+            return True
+    return False
+
+
 async def submit_workgraph(
     document: Any,
     *,
@@ -400,14 +412,7 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
 
     # check_self_contained has made sure it is a $graph entry or a process
     run = step.get("run")
-    if isinstance(run, Mapping) and any(
-        isinstance(s.get("run"), str)
-        for s in (
-            run.get("steps", {}).values()
-            if isinstance(run.get("steps"), Mapping)
-            else run.get("steps", [])
-        )
-    ):
+    if isinstance(run, Mapping) and _runs_graph_entries(run):
         errors.append(
             f"{where}.run: an inline process running $graph entries is not "
             "supported yet; name it by its $graph id instead"
