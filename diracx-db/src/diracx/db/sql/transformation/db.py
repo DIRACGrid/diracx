@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 from functools import partial
 from typing import Any, NamedTuple, TypeAlias
@@ -35,6 +35,7 @@ from diracx.db.sql.utils import (
     chunks,
     execute_in_chunks,
     fetch_in_chunks,
+    insert_new_in_chunks,
     utcnow,
 )
 from diracx.db.sql.utils.counters import counter_locks_table, journalled_counters
@@ -156,28 +157,6 @@ class TransformationDB(BaseSQLDB):
                 .prefix_with("OR IGNORE", dialect="sqlite"),
                 rows,
             )
-
-    async def insert_processes(self, processes: dict[bytes, dict[str, Any]]) -> None:
-        """Store process documents unless one with their hash already exists.
-
-        Args:
-            processes: Documents keyed by the content hash of their canonical
-                form; empty is a no-op.
-        """
-        # TODO(#1080): placeholder until the content-addressed process store
-        if not processes:
-            return
-        await self.conn.execute(
-            insert(Processes)
-            .prefix_with("IGNORE", dialect="mysql")
-            .prefix_with("OR IGNORE", dialect="sqlite")
-            .values(
-                [
-                    {"process_id": process_id, "process": process}
-                    for process_id, process in processes.items()
-                ]
-            )
-        )
 
     async def insert_workgraph(
         self,
@@ -545,23 +524,65 @@ class TransformationDB(BaseSQLDB):
         return row.ProcessID, row.RequirementsTemplate or {}
 
     async def insert_requirements(
-        self, requirements_id: bytes, requirements: dict[str, Any]
+        self, requirements: Mapping[bytes, dict[str, Any]]
     ) -> None:
-        """Store a requirement set unless one with its hash already exists.
+        """Store requirement sets unless one with their hash already exists.
+
+        As :meth:`insert_processes` does.
 
         Args:
-            requirements_id: Content hash of the canonicalised set.
-            requirements: The requirement set.
+            requirements: Requirement sets keyed by the content hash of their
+                canonical form.
+
+        Raises:
+            sqlalchemy.exc.DBAPIError: If the database refuses a set.
         """
-        await self.conn.execute(
-            insert(RequirementsTemplates)
-            .prefix_with("IGNORE", dialect="mysql")
-            .prefix_with("OR IGNORE", dialect="sqlite")
-            .values(
-                requirements_template_id=requirements_id,
-                requirements_template=requirements,
-            )
+        await insert_new_in_chunks(
+            self.conn,
+            RequirementsTemplates.requirements_template_id,
+            {key: {"requirements_template": r} for key, r in requirements.items()},
         )
+
+    async def insert_processes(self, processes: Mapping[bytes, dict[str, Any]]) -> None:
+        """Store process documents unless one with their hash already exists.
+
+        Storing a document that is already present is a no-op which takes no
+        lock, so concurrent submissions of the same process neither fail nor
+        wait on each other. A document the database refuses raises: MariaDB
+        checks that ``Process`` is valid JSON, which fails from 32 levels
+        deep, and MySQL's JSON type refuses more than 100.
+
+        Args:
+            processes: Documents keyed by content hash.
+
+        Raises:
+            sqlalchemy.exc.DBAPIError: If the database refuses a document.
+        """
+        await insert_new_in_chunks(
+            self.conn,
+            Processes.process_id,
+            {key: {"process": process} for key, process in processes.items()},
+        )
+
+    async def get_processes(
+        self, process_ids: Iterable[bytes]
+    ) -> dict[bytes, dict[str, Any]]:
+        """Fetch stored process documents by content hash.
+
+        Args:
+            process_ids: Content hashes to fetch.
+
+        Returns:
+            The documents found, keyed by content hash.
+        """
+        rows = await fetch_in_chunks(
+            self.conn,
+            lambda chunk: select(Processes.process_id, Processes.process).where(
+                Processes.process_id.in_(chunk)
+            ),
+            process_ids,
+        )
+        return {pid: process for pid, process in rows}
 
     async def insert_compute_parcels(
         self,
