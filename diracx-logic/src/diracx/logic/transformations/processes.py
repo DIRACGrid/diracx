@@ -19,6 +19,7 @@ import asyncio
 from typing import Any, NamedTuple
 
 from diracx.core.cwl import (
+    check_document_size,
     check_policy,
     check_self_contained,
     decompose,
@@ -46,7 +47,9 @@ class StoredProcess(NamedTuple):
 def check_submission(document: Any) -> None:
     """Check a submitted document before anything is taken from it.
 
-    Validation comes first, so that the checks after it only ever read CWL.
+    Validation comes first, so that the checks after it only ever read CWL,
+    preceded only by the size limit, which reads any JSON and bounds the
+    work validation does.
     A stored row is part of a checked document, so it needs no checking of
     its own. Takes most of a second for a document at the policy's size
     limit, so callers on the event loop run it in a thread.
@@ -62,6 +65,7 @@ def check_submission(document: Any) -> None:
         diracx.core.cwl.PolicyViolationError: If it uses something DiracX does
             not support.
     """
+    check_document_size(document)
     validate_packed(document)
     check_self_contained(document)
     check_policy(document)

@@ -194,3 +194,18 @@ async def test_a_stored_row_that_does_not_match_its_identity_is_refused(
         )
         with pytest.raises(ValueError, match="does not match its content"):
             await load_process(db, merge)
+
+
+async def test_an_oversized_document_is_refused_before_it_is_validated(
+    transformation_db: TransformationDB, packed, monkeypatch
+):
+    """Validation takes seconds for a large document; the size limit bounds it."""
+
+    def validate(document):
+        raise AssertionError("an oversized document was validated")
+
+    monkeypatch.setattr(processes, "validate_packed", validate)
+    entry(packed, "#merge.cwl")["doc"] = "x" * (1024 * 1024)
+    async with transformation_db as db:
+        with pytest.raises(PolicyViolationError, match="more than 1048576"):
+            await store_process(db, packed, "#merge.cwl")

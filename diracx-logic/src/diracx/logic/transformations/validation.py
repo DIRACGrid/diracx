@@ -58,24 +58,31 @@ def validate_packed(packed: Any) -> None:
         _load(document, options, None)
         return
     # One entry at a time: loaded whole, the parser reports any error as the
-    # $graph array failing to match, without the reason
-    for entry_id in _entry_ids(document["$graph"]):
-        _load(document, options, entry_id)
+    # $graph array failing to match, without the reason. Each entry is given
+    # as cwl-utils would load it after finding it by id, with the document's
+    # version, since finding them one by one searches $graph each time
+    graph = document["$graph"]
+    for entry_id, entry in zip(_entry_ids(graph), graph, strict=True):
+        _load({**entry, "cwlVersion": document.get("cwlVersion")}, options, entry_id)
 
 
 def _entry_ids(graph: Any) -> list[str]:
     """The ids of the ``$graph`` entries, which the parser finds them by."""
     if not isinstance(graph, list):
         raise InvalidProcessError("$graph is not a list")
-    ids = []
+    if not graph:
+        raise InvalidProcessError("$graph has no entries")
+    ids: list[str] = []
+    seen: set[str] = set()
     for entry in graph:
         entry_id = entry.get("id") if isinstance(entry, dict) else None
         if not isinstance(entry_id, str) or not entry_id.startswith("#"):
             raise InvalidProcessError(
                 f"every $graph entry needs an id such as #main: {entry!r:.80}"
             )
-        if entry_id in ids:
+        if entry_id in seen:
             raise InvalidProcessError(f"{entry_id} is in $graph more than once")
+        seen.add(entry_id)
         ids.append(entry_id)
     return ids
 

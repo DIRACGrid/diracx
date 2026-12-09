@@ -102,6 +102,21 @@ def test_many_entries_validate_in_linear_time(merge):
     assert time.monotonic() - start < 5
 
 
+def test_entries_are_not_searched_for_one_by_one(merge, monkeypatch):
+    """Finding each entry in $graph by a linear search made validation quadratic."""
+
+    def search(*args, **kwargs):
+        raise AssertionError("an entry was searched for in $graph")
+
+    monkeypatch.setattr("cwl_utils.parser._get_id_from_graph", search)
+    validate_packed(merge)
+
+
+def test_an_empty_graph_is_invalid():
+    with pytest.raises(InvalidProcessError, match="no entries"):
+        validate_packed({"cwlVersion": "v1.2", "$graph": []})
+
+
 def test_errors_name_the_entry_not_the_documents_uri(merge):
     entry(merge, "#lb-run-app.cwl")["outputs"][0]["outputBinding"] = 3
     with pytest.raises(InvalidProcessError) as e:
