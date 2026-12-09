@@ -10,23 +10,6 @@
           "class": "SubworkflowFeatureRequirement"
         }
       ],
-      "hints": [
-        {
-          "schema_version": "1.0",
-          "type": "MCSimulation",
-          "target": {
-            "output": "datasets",
-            "files": 20
-          },
-          "output_sandbox": [
-            "prodConf_*.json",
-            "summary*.xml",
-            "prmon*",
-            "*.log"
-          ],
-          "class": "https://diracgrid.org/cwl#Workgraph"
-        }
-      ],
       "inputs": [
         {
           "doc": "Seeds, issued until the requested number of events has been produced",
@@ -37,41 +20,13 @@
               "string"
             ]
           },
-          "id": "#main/events",
-          "https://diracgrid.org/cwl#Feeder": {
-            "name": "#main/events/Seeds",
-            "args": {
-              "target_events": 600000,
-              "events_per_seed": 1000,
-              "batch": 60000,
-              "max_in_flight": 300000
-            }
-          }
+          "id": "#main/events"
         }
       ],
       "steps": [
         {
           "label": "MCMerge",
           "doc": "Merge about 10 GB of reconstructed data per job",
-          "hints": [
-            {
-              "packer": {
-                "name": "#main/MCMerge/ByGroupSizeRun",
-                "args": {
-                  "group_size": 4,
-                  "keep_storage_together": true
-                }
-              },
-              "actions": {
-                "Finalizing": [
-                  {
-                    "action": "NoInputProcessedTwice"
-                  }
-                ]
-              },
-              "class": "https://diracgrid.org/cwl#Transformation"
-            }
-          ],
           "run": "#merge.cwl",
           "in": [
             {
@@ -87,25 +42,6 @@
         {
           "label": "MCReconstruction",
           "doc": "Boole and Moore over about 3 GB of simulated data per job",
-          "hints": [
-            {
-              "packer": {
-                "name": "#main/MCReconstruction/ByGroupSizeRun",
-                "args": {
-                  "group_size": 3,
-                  "keep_storage_together": true
-                }
-              },
-              "actions": {
-                "Finalizing": [
-                  {
-                    "action": "NoInputProcessedTwice"
-                  }
-                ]
-              },
-              "class": "https://diracgrid.org/cwl#Transformation"
-            }
-          ],
           "run": "#boole-moore.cwl",
           "in": [
             {
@@ -121,21 +57,6 @@
         {
           "label": "MCSimulation",
           "doc": "Gauss, one seed per job",
-          "hints": [
-            {
-              "packer": {
-                "name": "#main/MCSimulation/PerInput"
-              },
-              "actions": {
-                "Finalizing": [
-                  {
-                    "action": "NoInputProcessedTwice"
-                  }
-                ]
-              },
-              "class": "https://diracgrid.org/cwl#Transformation"
-            }
-          ],
           "run": "#gauss.cwl",
           "in": [
             {

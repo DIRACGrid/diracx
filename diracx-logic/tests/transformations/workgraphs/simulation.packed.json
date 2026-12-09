@@ -1,0 +1,86 @@
+{
+  "$graph": [
+    {
+      "class": "CommandLineTool",
+      "baseCommand": [
+        "lb-run",
+        "Gauss"
+      ],
+      "inputs": [
+        {
+          "id": "#gauss.cwl/seed",
+          "type": [
+            "File",
+            "string"
+          ],
+          "inputBinding": {
+            "position": 1
+          }
+        }
+      ],
+      "id": "#gauss.cwl",
+      "outputs": [
+        {
+          "id": "#gauss.cwl/sim-files",
+          "type": {
+            "type": "array",
+            "items": "File"
+          },
+          "outputBinding": {
+            "glob": "*.sim"
+          }
+        }
+      ]
+    },
+    {
+      "class": "Workflow",
+      "label": "MC simulation",
+      "doc": "Gauss, one seed per job.",
+      "inputs": [
+        {
+          "id": "#main/events",
+          "doc": "Seeds, issued until the requested number of events has been produced",
+          "type": {
+            "type": "array",
+            "items": [
+              "File",
+              "string"
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "id": "#main/MCSimulation",
+          "label": "MCSimulation",
+          "doc": "Gauss, one seed per job",
+          "run": "#gauss.cwl",
+          "in": [
+            {
+              "id": "#main/MCSimulation/seed",
+              "source": "#main/events"
+            }
+          ],
+          "out": [
+            "#main/MCSimulation/sim-files"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "id": "#main/datasets",
+          "type": {
+            "type": "array",
+            "items": "File"
+          },
+          "outputSource": "#main/MCSimulation/sim-files"
+        }
+      ],
+      "id": "#main"
+    }
+  ],
+  "cwlVersion": "v1.2",
+  "$namespaces": {
+    "dirac": "https://diracgrid.org/cwl#"
+  }
+}

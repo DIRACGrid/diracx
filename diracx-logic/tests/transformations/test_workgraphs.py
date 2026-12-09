@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from sqlalchemy import func, select, update
 
 from diracx.core.cwl import decompose, entry_identity, format_reference, subgraph
@@ -32,30 +32,31 @@ from diracx.logic.transformations import (
     start_workgraph,
     submit_workgraph,
 )
-from diracx.logic.transformations.workgraphs import (
-    FEEDER_HINT,
-    TRANSFORMATION_HINT,
-    WORKGRAPH_HINT,
-)
+from diracx.logic.transformations.workgraphs import WORKGRAPH_HINT
 
+# What the CLI submits for diracx-cli's fixtures/workgraphs, which its tests
+# keep in step: the packed document, and the dirac: hints beside it
 EXAMPLES = Path(__file__).parent / "workgraphs"
 
+Hints = dict[str, dict[str, Any]]
 
-def load(name: str) -> dict[str, Any]:
-    return yaml.safe_load((EXAMPLES / name).read_text())
+
+def load(name: str) -> tuple[dict[str, Any], Hints]:
+    return (
+        json.loads((EXAMPLES / f"{name}.packed.json").read_text()),
+        json.loads((EXAMPLES / f"{name}.hints.json").read_text()),
+    )
 
 
 def main_of(document: dict[str, Any]) -> dict[str, Any]:
-    """The #main entry of a packed document."""
+    """The #main entry of a packed document, or the document itself."""
+    if "$graph" not in document:
+        return document
     return next(e for e in document["$graph"] if e["id"] == "#main")
 
 
 def step_of(document: dict[str, Any]) -> dict[str, Any]:
     return main_of(document)["steps"][0]
-
-
-def hint(obj: dict[str, Any], cls: str) -> dict[str, Any]:
-    return next(h for h in obj["hints"] if h["class"] == cls)
 
 
 # --------------------------------------------------------------------------
@@ -65,12 +66,14 @@ def hint(obj: dict[str, Any], cls: str) -> dict[str, Any]:
 
 def test_simulation():
     """A packed document whose step runs another $graph entry."""
-    document = load("simulation.cwl")
-    original = copy.deepcopy(document)
-    compiled = compile_workgraph(document)
-    assert document == original
+    document, hints = load("simulation")
+    original = copy.deepcopy((document, hints))
+    compiled = compile_workgraph(document, hints)
+    assert (document, hints) == original
 
     t = compiled.transformation
+    # The step's id is MCSimulation too: cwltool rewrote this to its id when
+    # the hints were packed with the document
     assert compiled.type == t.type == "MCSimulation"
     assert t.feeder == "Seeds"
     assert t.feeder_args == {"target_events": 600000, "events_per_seed": 1000}
@@ -97,15 +100,17 @@ def test_simulation():
     assert "$graph" not in stripped
     assert stripped["id"] == "#main"
     assert stripped["cwlVersion"] == "v1.2"
-    assert stripped["$namespaces"] == {"dirac": "https://diracgrid.org/cwl#"}
     assert stripped["steps"][0]["run"] == format_reference(t.process_id)
     assert stripped["steps"][0]["in"] == step_of(document)["in"]
+    assert "diracgrid.org/cwl#" not in json.dumps(
+        {k: v for k, v in stripped.items() if k != "$namespaces"}
+    )
 
 
 def test_data_processing_inline_run():
     """An inline run body; a non-fed input is a job parameter."""
-    document = load("data-processing.cwl")
-    compiled = compile_workgraph(document)
+    document, hints = load("data-processing")
+    compiled = compile_workgraph(document, hints)
     t = compiled.transformation
     assert compiled.type == "Sprucing"
     assert t.feeder == "LHCbBookkeeping"
@@ -125,20 +130,19 @@ def test_data_processing_inline_run():
 
 
 def test_single_process_document():
-    """A document without $graph, with map-form fields and no feeder."""
-    document = load("parameters-only.cwl")
-    compiled = compile_workgraph(document)
+    """A document without $graph, its process inline, and no feeder."""
+    document, hints = load("parameters-only")
+    compiled = compile_workgraph(document, hints)
     t = compiled.transformation
     assert (t.feeder, t.feeder_args) == (None, None)
+    assert t.packer == "FixedSize"
     assert t.process_id in decompose(document)
-    assert compiled.stripped_spec["steps"]["echo"]["run"] == format_reference(
-        t.process_id
-    )
+    assert compiled.stripped_spec["steps"][0]["run"] == format_reference(t.process_id)
 
 
 def test_identifiers_are_minted_per_compilation():
-    first = compile_workgraph(load("simulation.cwl"))
-    second = compile_workgraph(load("simulation.cwl"))
+    first = compile_workgraph(*load("simulation"))
+    second = compile_workgraph(*load("simulation"))
     assert first.workgraph_id != second.workgraph_id
     assert (
         first.transformation.transformation_id
@@ -152,74 +156,92 @@ def test_identifiers_are_minted_per_compilation():
 # --------------------------------------------------------------------------
 
 
-def errors_of(document: Any) -> list[str]:
+def errors_of(document: Any, hints: Any) -> list[str]:
     with pytest.raises(InvalidWorkgraphError) as exc_info:
-        compile_workgraph(document)
+        compile_workgraph(document, hints)
     return exc_info.value.errors
 
 
-def simulation() -> dict[str, Any]:
-    return load("simulation.cwl")
+def simulation() -> tuple[dict[str, Any], Hints]:
+    return load("simulation")
+
+
+def gauss_of(document: dict[str, Any]) -> dict[str, Any]:
+    return next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
 
 
 def test_not_an_object():
-    assert errors_of([]) == ["the document must be a JSON object"]
+    assert errors_of([], {}) == ["the document must be a JSON object"]
+
+
+def test_hints_not_by_owner():
+    document, _ = simulation()
+    assert errors_of(document, {"#main": "Workgraph"}) == [
+        "hints must map owner ids to dirac: hints by name"
+    ]
 
 
 def test_wrong_cwl_version():
-    document = simulation()
+    document, hints = simulation()
     document["cwlVersion"] = "v1.0"
-    (error,) = errors_of(document)
+    (error,) = errors_of(document, hints)
     assert "Only CWL v1.2 is supported" in error
 
 
 def test_prefixed_dirac_names_are_refused():
-    """dirac: names arrive as full IRIs; check_self_contained refuses prefixes."""
-    document = simulation()
-    hint(main_of(document), WORKGRAPH_HINT)["class"] = "dirac:Workgraph"
-    (error,) = errors_of(document)
+    """dirac: names in the document are refused, prefixed or not."""
+    document, hints = simulation()
+    main_of(document)["hints"] = [{"class": "dirac:Workgraph"}]
+    (error,) = errors_of(document, hints)
     assert "uses the $namespaces prefix 'dirac'" in error
 
 
+def test_a_document_carrying_dirac_hints_is_refused():
+    """A client that packed them with the document: cwltool may have rewritten them."""
+    document, hints = simulation()
+    main_of(document)["hints"] = [
+        {"class": WORKGRAPH_HINT, "schema_version": "1.0", "type": "MCSimulation"}
+    ]
+    (error,) = errors_of(document, hints)
+    assert "#main: dirac:Workgraph must be submitted in hints" in error
+
+
 def test_not_self_contained():
-    document = simulation()
+    document, hints = simulation()
     step_of(document)["run"] = "transformations/gauss.cwl"
-    (error,) = errors_of(document)
+    (error,) = errors_of(document, hints)
     assert "'transformations/gauss.cwl'" in error
     assert "is not in $graph" in error
 
 
 def test_policy_refuses_built_image():
     """An image built on the worker node is refused (check_policy, #1116)."""
-    document = simulation()
-    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
-    gauss["requirements"] = [
+    document, hints = simulation()
+    gauss_of(document)["requirements"] = [
         {"class": "DockerRequirement", "dockerFile": "FROM centos:7"}
     ]
-    (error,) = errors_of(document)
+    (error,) = errors_of(document, hints)
     assert "dockerFile" in error
 
 
 def test_policy_refuses_unknown_requirement():
-    document = simulation()
-    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
-    gauss["requirements"] = [{"class": "https://example.org/cwl#Custom"}]
-    (error,) = errors_of(document)
+    document, hints = simulation()
+    gauss_of(document)["requirements"] = [{"class": "https://example.org/cwl#Custom"}]
+    (error,) = errors_of(document, hints)
     assert "https://example.org/cwl#Custom" in error
 
 
 def test_policy_refuses_oversized_process():
-    document = simulation()
-    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
-    gauss["doc"] = "x" * (300 * 1024)
-    (error,) = errors_of(document)
+    document, hints = simulation()
+    gauss_of(document)["doc"] = "x" * (300 * 1024)
+    (error,) = errors_of(document, hints)
     assert "#gauss.cwl is" in error
     assert "bytes, more than" in error
 
 
 def test_entries_running_one_another_too_deeply():
     """A chain of $graph entries passes the checks but cannot be hashed."""
-    document = simulation()
+    document, hints = simulation()
     step_of(document)["run"] = "#chain0"
     document["$graph"] += [
         {
@@ -238,164 +260,214 @@ def test_entries_running_one_another_too_deeply():
         }
         for i in range(5000)
     ]
-    assert errors_of(document) == ["the document is nested too deeply to be read"]
+    assert errors_of(document, hints) == [
+        "the document is nested too deeply to be read"
+    ]
+
+
+def deeper(value: Any, levels: int) -> Any:
+    for _ in range(levels):
+        value = {"a": value}
+    return value
+
+
+def test_a_document_nested_too_deeply_is_refused():
+    """Refused before anything is stored, whatever the database's limit."""
+    document, hints = simulation()
+    main_of(document)["inputs"][0]["default"] = deeper("x", 40)
+    (error,) = errors_of(document, hints)
+    assert "levels deep, more than the 30 accepted" in error
+
+
+def test_hints_nested_too_deeply_are_refused():
+    """They are stored too, as requirement templates and annotations."""
+    document, hints = simulation()
+    # The hints, an owner, a hint: its fields are three levels down
+    hints["#main"]["Workgraph"]["deep"] = deeper("x", 27)
+    assert errors_of(document, hints) == [
+        "the hints are nested 31 levels deep, more than the 30 accepted"
+    ]
+    hints["#main"]["Workgraph"]["deep"] = deeper("x", 26)
+    assert not any("levels deep" in error for error in errors_of(document, hints))
 
 
 def test_packed_without_main():
-    document = simulation()
+    document, hints = simulation()
     main_of(document)["id"] = "#workgraph"
-    assert errors_of(document) == ["a packed workgraph needs a #main entry"]
+    assert errors_of(document, hints) == ["a packed workgraph needs a #main entry"]
+
+
+def test_unknown_owner_is_refused():
+    """A hint for an object the document does not have is not ignored."""
+    document, hints = simulation()
+    hints["#main/nothing"] = {"Feeder": {"name": "x"}}
+    assert errors_of(document, hints) == [
+        "dirac:Feeder is on #main/nothing, which the document does not have"
+    ]
+
+
+@pytest.mark.parametrize(
+    "owner,name",
+    [
+        ("#gauss.cwl", "Job"),
+        ("#main/MCSimulation", "Feeder"),
+        ("#main/events", "Transformation"),
+        ("#main", "Feeder"),
+    ],
+)
+def test_unsupported_hint_is_refused(owner, name):
+    document, hints = simulation()
+    hints.setdefault(owner, {})[name] = {}
+    assert errors_of(document, hints) == [f"dirac:{name} on {owner} is not supported"]
+
+
+def test_inline_process_is_an_owner():
+    """Cwltool gives an inline run no id; its hints are on <step id>/run."""
+    document, hints = load("data-processing")
+    hints["#main/sprucing/run"] = {"Job": {}}
+    assert errors_of(document, hints) == [
+        "dirac:Job on #main/sprucing/run is not supported"
+    ]
 
 
 def test_not_a_workflow():
-    document = load("parameters-only.cwl")
+    document, hints = load("parameters-only")
     document["class"] = "CommandLineTool"
     del document["steps"]
     document["outputs"] = []
-    errors = errors_of(document)
+    errors = errors_of(document, hints)
     assert "a workgraph must be a Workflow, not 'CommandLineTool'" in errors
 
 
 def test_missing_workgraph_hint():
-    document = simulation()
-    del main_of(document)["hints"]
-    assert errors_of(document) == ["the workflow must carry the dirac:Workgraph hint"]
+    document, hints = simulation()
+    del hints["#main"]
+    assert errors_of(document, hints) == [
+        "the workflow must carry the dirac:Workgraph hint"
+    ]
 
 
 def test_missing_type():
-    document = simulation()
-    del hint(main_of(document), WORKGRAPH_HINT)["type"]
-    assert errors_of(document) == ["dirac:Workgraph.type: Field required"]
+    document, hints = simulation()
+    del hints["#main"]["Workgraph"]["type"]
+    assert errors_of(document, hints) == ["dirac:Workgraph.type: Field required"]
 
 
 def test_unsupported_hint_field():
     """Fields beyond deliverable 1 are rejected, not silently dropped."""
-    document = simulation()
-    hint(main_of(document), WORKGRAPH_HINT)["approving"] = [{"action": "Manual"}]
-    assert errors_of(document) == [
+    document, hints = simulation()
+    hints["#main"]["Workgraph"]["approving"] = [{"action": "Manual"}]
+    assert errors_of(document, hints) == [
         "dirac:Workgraph.approving: Extra inputs are not permitted"
     ]
 
 
 def test_several_steps():
-    document = simulation()
+    document, hints = simulation()
     second = copy.deepcopy(step_of(document))
     second["id"] = "#main/MCReconstruction"
     main_of(document)["steps"].append(second)
-    assert errors_of(document) == [
+    assert errors_of(document, hints) == [
         "a workgraph must have exactly one step for now, not 2"
     ]
 
 
 def test_no_step():
-    document = load("parameters-only.cwl")
-    document["steps"] = {}
-    assert errors_of(document) == [
+    document, hints = load("parameters-only")
+    document["steps"] = []
+    del hints["#main/echo"]
+    assert errors_of(document, hints) == [
         "a workgraph must have exactly one step for now, not 0"
     ]
 
 
 def test_bare_step():
-    document = simulation()
-    del step_of(document)["hints"]
-    assert errors_of(document) == [
+    document, hints = simulation()
+    del hints["#main/MCSimulation"]
+    assert errors_of(document, hints) == [
         "steps.MCSimulation: the step must carry dirac:Transformation"
     ]
 
 
 def test_missing_packer():
-    document = simulation()
-    del hint(step_of(document), TRANSFORMATION_HINT)["packer"]
-    assert errors_of(document) == [
+    document, hints = simulation()
+    del hints["#main/MCSimulation"]["Transformation"]["packer"]
+    assert errors_of(document, hints) == [
         "steps.MCSimulation.dirac:Transformation.packer: Field required"
     ]
 
 
 def test_inline_run_of_graph_entries():
     """An inline workflow running $graph entries waits for store_process."""
-    document = simulation()
+    document, hints = simulation()
     step_of(document)["run"] = {
         "class": "Workflow",
         "inputs": [],
         "outputs": [],
         "steps": [{"id": "#inner/gauss", "run": "#gauss.cwl", "in": [], "out": []}],
     }
-    (error,) = errors_of(document)
+    (error,) = errors_of(document, hints)
     assert error.startswith("steps.MCSimulation.run: an inline process running")
 
 
 def test_unknown_source():
-    document = simulation()
+    document, hints = simulation()
     step_of(document)["in"][0]["source"] = "#main/nothing"
-    assert errors_of(document) == [
+    assert errors_of(document, hints) == [
         "steps.MCSimulation.in.seed: source nothing is not a workflow input"
     ]
 
 
 def test_several_fed_inputs():
-    document = simulation()
+    document, hints = simulation()
     inputs = main_of(document)["inputs"]
     extra = copy.deepcopy(inputs[0])
     extra["id"] = "#main/more-events"
     inputs.append(extra)
+    hints["#main/more-events"] = copy.deepcopy(hints["#main/events"])
     step_of(document)["in"].append(
         {"id": "#main/MCSimulation/extra", "source": "#main/more-events"}
     )
-    (error,) = errors_of(document)
+    (error,) = errors_of(document, hints)
     assert "are all fed" in error
 
 
 def test_invalid_feeder():
-    document = simulation()
-    main_of(document)["inputs"][0][FEEDER_HINT] = {"args": {}}
-    assert errors_of(document) == ["inputs.events.dirac:Feeder.name: Field required"]
-
-
-def test_repeated_hint_class():
-    """A hint class appears at most once (DX-ADR-007), the first is not overridden."""
-    document = simulation()
-    main_of(document)["hints"].append(
-        {"class": WORKGRAPH_HINT, "schema_version": "1.0", "type": "Other"}
-    )
-    assert errors_of(document) == [
-        "workflow: hint dirac:Workgraph appears more than once"
+    document, hints = simulation()
+    hints["#main/events"]["Feeder"] = {"args": {}}
+    assert errors_of(document, hints) == [
+        "inputs.events.dirac:Feeder.name: Field required"
     ]
 
 
-def test_non_string_hint_class():
-    document = simulation()
-    main_of(document)["hints"].append({"class": ["a"]})
-    # check_policy refuses it before the hints are read
-    (error,) = errors_of(document)
-    assert "['a']" in error
-
-
 def test_repeated_input_id():
-    document = load("data-processing.cwl")
+    document, hints = load("data-processing")
     main_of(document)["inputs"].append({"id": "#main/raw-data", "type": "string"})
-    assert errors_of(document) == ["inputs: id main/raw-data appears more than once"]
+    assert errors_of(document, hints) == [
+        "inputs: id main/raw-data appears more than once"
+    ]
 
 
 def test_non_string_id():
-    document = load("parameters-only.cwl")
+    document, hints = load("parameters-only")
     document["inputs"] = [{"id": 7, "type": "string"}]
-    assert "inputs: an id must be a string, not 7" in errors_of(document)
+    assert "inputs: an id must be a string, not 7" in errors_of(document, hints)
 
 
 def test_repeated_step_input_id():
-    document = load("data-processing.cwl")
+    document, hints = load("data-processing")
     step_inputs = step_of(document)["in"]
     step_inputs.append(copy.deepcopy(step_inputs[0]))
-    assert errors_of(document) == [
+    assert errors_of(document, hints) == [
         "steps.sprucing.in: id main/sprucing/input-data appears more than once"
     ]
 
 
 def test_errors_are_collected():
-    document = simulation()
-    del hint(main_of(document), WORKGRAPH_HINT)["type"]
-    del step_of(document)["hints"]
-    assert len(errors_of(document)) == 2
+    document, hints = simulation()
+    del hints["#main"]["Workgraph"]["type"]
+    del hints["#main/MCSimulation"]
+    assert len(errors_of(document, hints)) == 2
 
 
 # --------------------------------------------------------------------------
@@ -409,13 +481,13 @@ async def count(db: TransformationDB, table) -> int:
 
 async def submit(db: TransformationDB, name: str):
     return await submit_workgraph(
-        load(name), transformation_db=db, vo="lhcb", sub="lhcb:someone"
+        *load(name), transformation_db=db, vo="lhcb", sub="lhcb:someone"
     )
 
 
 async def test_submit_workgraph(transformation_db):
     async with transformation_db as db:
-        result = await submit(db, "data-processing.cwl")
+        result = await submit(db, "data-processing")
 
     async with transformation_db as db:
         workgraph = await db.get_workgraph(result.workgraph_id)
@@ -432,8 +504,8 @@ async def test_submit_workgraph(transformation_db):
 
 async def test_resubmission_reuses_the_process(transformation_db):
     async with transformation_db as db:
-        first = await submit(db, "simulation.cwl")
-        second = await submit(db, "simulation.cwl")
+        first = await submit(db, "simulation")
+        second = await submit(db, "simulation")
     assert first.workgraph_id != second.workgraph_id
     async with transformation_db as db:
         assert await count(db, Workgraphs) == 2
@@ -442,18 +514,20 @@ async def test_resubmission_reuses_the_process(transformation_db):
 
 
 async def test_invalid_submission_stores_nothing(transformation_db):
-    document = simulation()
-    del step_of(document)["hints"]
+    document, hints = simulation()
+    del hints["#main/MCSimulation"]
     async with transformation_db as db:
         with pytest.raises(InvalidWorkgraphError):
-            await submit_workgraph(document, transformation_db=db, vo="lhcb", sub="s")
+            await submit_workgraph(
+                document, hints, transformation_db=db, vo="lhcb", sub="s"
+            )
         assert await count(db, Workgraphs) == 0
         assert await count(db, Processes) == 0
 
 
 async def test_start_workgraph(transformation_db):
     async with transformation_db as db:
-        result = await submit(db, "simulation.cwl")
+        result = await submit(db, "simulation")
         # Not feedable until started
         assert await db.list_feedable_transformation_ids() == []
 
@@ -483,7 +557,7 @@ async def test_start_workgraph(transformation_db):
 
 async def test_start_twice(transformation_db):
     async with transformation_db as db:
-        result = await submit(db, "simulation.cwl")
+        result = await submit(db, "simulation")
         await start_workgraph(
             result.workgraph_id, transformation_db=db, author="someone"
         )
@@ -508,7 +582,7 @@ async def test_start_unknown_workgraph(transformation_db):
 async def test_start_without_new_transformations(transformation_db):
     """A New workgraph whose members are not New does not start at all."""
     async with transformation_db as db:
-        result = await submit(db, "simulation.cwl")
+        result = await submit(db, "simulation")
         # Break the invariant that a New workgraph has only New members
         await db.conn.execute(
             update(Transformations)

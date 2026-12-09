@@ -10,12 +10,13 @@ its transformation to ``Active``, which is when the feeder starts.
 
 The document is the one ``cwltool --pack`` makes: a ``$graph`` whose ``#main``
 entry is the workgraph, its step's ``run`` naming another entry (``#gauss``)
-or holding an inline body, and ``dirac:`` names written as full IRIs. It must
-pass :func:`~diracx.core.cwl.check_self_contained`, then the submission rules
-of :func:`~diracx.core.cwl.check_policy`. Two pieces of the process ingestion
-of DIRACGrid/diracx#1080 are not merged yet and have placeholders here:
-reading the ``dirac:`` hints (``split_dirac_hints``, #1120) and storing the
-process (``store_process``, #1118).
+or holding an inline body. It must pass
+:func:`~diracx.core.cwl.check_self_contained`, then the submission rules of
+:func:`~diracx.core.cwl.check_policy`, which refuse any ``dirac:`` hint left
+in it. The ``dirac:`` hints arrive beside it, as written in the CWL files, by
+the packed id of the object that held them (``diracx.core.cwl.DiracHints``,
+made by the CLI's ``pack``). Storing the process has a placeholder until
+``store_process`` (DIRACGrid/diracx#1118) is merged.
 """
 
 from __future__ import annotations
@@ -30,11 +31,15 @@ from pydantic import BaseModel, ValidationError
 from uuid_utils import UUID, uuid7
 
 from diracx.core.cwl import (
+    DIRAC_NAMESPACE,
+    MAX_JSON_DEPTH,
+    DiracHints,
     NotSelfContainedError,
     check_policy,
     check_self_contained,
     entry_identity,
     format_reference,
+    json_depth,
     subgraph,
 )
 from diracx.core.exceptions import (
@@ -55,16 +60,10 @@ from diracx.core.models.transformation import (
 from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.db import AnyUUID, NewTransformation
 
-# The dirac: namespace; cwltool --pack writes its names as full IRIs
-DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
+# The dirac: hints of a workgraph, as their full IRIs
 WORKGRAPH_HINT = f"{DIRAC_NAMESPACE}Workgraph"
 TRANSFORMATION_HINT = f"{DIRAC_NAMESPACE}Transformation"
 FEEDER_HINT = f"{DIRAC_NAMESPACE}Feeder"
-
-
-def _name(iri: str) -> str:
-    """The prefixed name of a dirac: IRI, for messages."""
-    return "dirac:" + iri.removeprefix(DIRAC_NAMESPACE)
 
 
 # The entry of a packed document that is the workgraph
@@ -125,6 +124,7 @@ def ingest_process(
 
 async def submit_workgraph(
     document: Any,
+    hints: DiracHints,
     *,
     transformation_db: TransformationDB,
     vo: str,
@@ -137,6 +137,7 @@ async def submit_workgraph(
 
     Args:
         document: The CWL workgraph document, as JSON.
+        hints: Its ``dirac:`` hints, by owner id.
         transformation_db: Where to store the workgraph.
         vo: Virtual organisation of the submitter.
         sub: OIDC subject of the submitter.
@@ -147,7 +148,7 @@ async def submit_workgraph(
     Raises:
         InvalidWorkgraphError: If the document is not a valid workgraph.
     """
-    compiled = compile_workgraph(document)
+    compiled = compile_workgraph(document, hints)
     await transformation_db.insert_processes(compiled.processes)
     for requirements_id, requirements in compiled.requirements_templates.items():
         await transformation_db.insert_requirements(requirements_id, requirements)
@@ -212,37 +213,28 @@ async def start_workgraph(
 # --------------------------------------------------------------------------
 
 
-def _hints(obj: Mapping[str, Any], where: str, errors: list[str]) -> dict[str, Any]:
-    """Return the hints of a process or step, keyed by class.
+def _owners(document: Mapping[str, Any]) -> set[str]:
+    """Return the ids a hint may be on.
 
-    CWL writes hints either as a mapping keyed by class or as a list of
-    objects carrying ``class``; both mean the same (DX-ADR-007).
+    Every object's, and ``<step id>/run`` for an inline run, which cwltool
+    gives no id of its own.
     """
-    # TODO(#1120): replace with diracx.core.cwl.split_dirac_hints
-    hints = obj.get("hints")
-    if hints is None:
-        return {}
-    if isinstance(hints, Mapping):
-        return dict(hints)
-    if not isinstance(hints, list):
-        errors.append(f"{where}: hints must be a mapping or a list")
-        return {}
-    by_class: dict[str, Any] = {}
-    for hint in hints:
-        if not isinstance(hint, Mapping) or "class" not in hint:
-            errors.append(f"{where}: every hint in a list needs a class")
-            continue
-        cls = hint["class"]
-        if not isinstance(cls, str):
-            errors.append(f"{where}: a hint class must be a string, not {cls!r}")
-            continue
-        # A class appears at most once (DX-ADR-007)
-        if cls in by_class:
-            shown = _name(cls) if cls.startswith(DIRAC_NAMESPACE) else cls
-            errors.append(f"{where}: hint {shown} appears more than once")
-            continue
-        by_class[cls] = {k: v for k, v in hint.items() if k != "class"}
-    return by_class
+    owners: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, Mapping):
+            if isinstance(value.get("id"), str):
+                owners.add(value["id"])
+                if isinstance(value.get("run"), Mapping):
+                    owners.add(f"{value['id']}/run")
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(document)
+    return owners
 
 
 def _entries(
@@ -318,7 +310,7 @@ def _local(ref: Any, *scopes: str) -> str:
     return ref
 
 
-def compile_workgraph(document: Any) -> CompiledWorkgraph:
+def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     """Decompose a single-transformation workgraph into the rows of DX-ADR-004.
 
     Mints the identifiers of the workgraph and its transformation, but
@@ -326,6 +318,9 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
 
     Args:
         document: The packed CWL workgraph document, as JSON.
+        hints: Its ``dirac:`` hints (``DiracHints``), as JSON: by the packed
+            id of their owner and then by name: ``Workgraph`` on ``#main``, ``Feeder`` on a workflow
+            input, ``Transformation`` on the step. Any other is refused.
 
     Returns:
         The rows to insert.
@@ -335,6 +330,20 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
     """
     if not isinstance(document, Mapping):
         raise InvalidWorkgraphError(["the document must be a JSON object"])
+    if not isinstance(hints, Mapping) or not all(
+        isinstance(named, Mapping) for named in hints.values()
+    ):
+        raise InvalidWorkgraphError(
+            ["hints must map owner ids to dirac: hints by name"]
+        )
+    # Stored too, as requirement templates and annotations
+    if (depth := json_depth(hints)) > MAX_JSON_DEPTH:
+        raise InvalidWorkgraphError(
+            [
+                f"the hints are nested {depth} levels deep, more than the "
+                f"{MAX_JSON_DEPTH} accepted"
+            ]
+        )
     document = dict(document)
     try:
         check_self_contained(document)
@@ -355,31 +364,49 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
     main_id = _local(main.get("id", MAIN_ENTRY))
 
     errors: list[str] = []
+    inputs = _entries(main.get("inputs"), "inputs", "type", errors)
+    steps = _entries(main.get("steps"), "steps", "run", errors)
+
+    # Every hint is on an object of the document, and one this deliverable reads
+    main_owner = str(main.get("id", MAIN_ENTRY))
+    supported = {(main_owner, "Workgraph")}
+    supported |= {(f"#{raw}", "Feeder") for raw, _ in inputs}
+    supported |= {(f"#{raw}", "Transformation") for raw, _ in steps}
+    owners = _owners(document) | {main_owner}
+    for owner, named in hints.items():
+        for hint_name in named:
+            if owner not in owners:
+                errors.append(
+                    f"dirac:{hint_name} is on {owner}, which the document does not have"
+                )
+            elif (owner, hint_name) not in supported:
+                errors.append(f"dirac:{hint_name} on {owner} is not supported")
+
     if main.get("class") != "Workflow":
         errors.append(f"a workgraph must be a Workflow, not {main.get('class')!r}")
-    hints = _hints(main, "workflow", errors)
+    main_hints = hints.get(main_owner, {})
     wg_hint: WorkgraphHint | None = None
-    if WORKGRAPH_HINT in hints:
+    if "Workgraph" in main_hints:
         wg_hint = _validate(
-            WorkgraphHint, hints[WORKGRAPH_HINT], _name(WORKGRAPH_HINT), errors
+            WorkgraphHint, main_hints["Workgraph"], "dirac:Workgraph", errors
         )
     else:
-        errors.append(f"the workflow must carry the {_name(WORKGRAPH_HINT)} hint")
+        errors.append("the workflow must carry the dirac:Workgraph hint")
 
     # Workflow inputs, with the feeder of those that carry one
     feeders: dict[str, FeederHint | None] = {}
-    for raw_name, body in _entries(main.get("inputs"), "inputs", "type", errors):
+    for raw_name, _ in inputs:
         name = _local(raw_name, main_id)
         feeders[name] = None
-        if FEEDER_HINT in body:
+        input_hints = hints.get(f"#{raw_name}", {})
+        if "Feeder" in input_hints:
             feeders[name] = _validate(
                 FeederHint,
-                body[FEEDER_HINT],
-                f"inputs.{name}.{_name(FEEDER_HINT)}",
+                input_hints["Feeder"],
+                f"inputs.{name}.dirac:Feeder",
                 errors,
             )
 
-    steps = _entries(main.get("steps"), "steps", "run", errors)
     if len(steps) != 1:
         errors.append(
             f"a workgraph must have exactly one step for now, not {len(steps)}"
@@ -389,17 +416,17 @@ def compile_workgraph(document: Any) -> CompiledWorkgraph:
     name = _local(raw_name, main_id)
     where = f"steps.{name}"
 
-    step_hints = _hints(step, where, errors)
+    step_hints = hints.get(f"#{raw_name}", {})
     hint: TransformationHint | None = None
-    if TRANSFORMATION_HINT in step_hints:
+    if "Transformation" in step_hints:
         hint = _validate(
             TransformationHint,
-            step_hints[TRANSFORMATION_HINT],
-            f"{where}.{_name(TRANSFORMATION_HINT)}",
+            step_hints["Transformation"],
+            f"{where}.dirac:Transformation",
             errors,
         )
     else:
-        errors.append(f"{where}: the step must carry {_name(TRANSFORMATION_HINT)}")
+        errors.append(f"{where}: the step must carry dirac:Transformation")
 
     # check_self_contained has made sure it is a $graph entry or a process
     run = step.get("run")
