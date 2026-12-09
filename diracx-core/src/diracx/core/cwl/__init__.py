@@ -6,6 +6,7 @@ __all__ = [
     "Component",
     "NotSelfContainedError",
     "PolicyViolationError",
+    "check_document_size",
     "check_policy",
     "check_self_contained",
     "decompose",
@@ -23,4 +24,4 @@ from .identity import (
     format_reference,
     subgraph,
 )
-from .policy import PolicyViolationError, check_policy
+from .policy import PolicyViolationError, check_document_size, check_policy
