@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import event, func, insert, select
+from sqlalchemy import func, insert, select
 from uuid_utils import UUID, uuid7
 
 from diracx.core.exceptions import (
@@ -27,20 +27,13 @@ from diracx.db.sql import TransformationDB
 from diracx.db.sql.transformation.schema import Inputs, Ownership, Transformations
 from diracx.tasks.transformations import FeederSweepTask, FeedTransformationTask
 from diracx.tasks.transformations import feeder as feeder_module
+from diracx.testing.sqldb import SQLITE_MEMORY_URL, sql_db_with_schema
 
 
 @pytest.fixture
 async def transformation_db():
-    db = TransformationDB("sqlite+aiosqlite:///:memory:")
-    async with db.engine_context():
-        event.listen(
-            db.engine.sync_engine,
-            "connect",
-            lambda dbapi_conn, _: dbapi_conn.cursor().execute("PRAGMA foreign_keys=ON"),
-        )
-        async with db.engine.begin() as conn:
-            await conn.run_sync(db.metadata.create_all)
-            await db.post_create(conn)
+    """An in-memory TransformationDB that enforces foreign keys, as MySQL does."""
+    async with sql_db_with_schema(TransformationDB(SQLITE_MEMORY_URL)) as db:
         yield db
 
 
