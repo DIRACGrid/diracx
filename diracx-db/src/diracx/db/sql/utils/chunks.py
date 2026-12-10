@@ -1,15 +1,18 @@
-"""Run statements over long lists of values in bounded ``IN (...)`` chunks."""
+"""Run statements over long lists of values in bounded chunks."""
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, TypeVarTuple, Unpack
 
 import uuid_utils
-from sqlalchemy import Row, Select
+from sqlalchemy import Column, Row, Select, select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
-from sqlalchemy.sql.dml import UpdateBase
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.dml import Insert, UpdateBase
 
 from diracx.core.utils import batched
 
@@ -118,3 +121,61 @@ async def execute_in_chunks(
     for chunk in _chunks(values, chunk_size):
         rowcount += (await conn.execute(build(chunk))).rowcount
     return rowcount
+
+
+async def insert_new_in_chunks(
+    conn: AsyncConnection,
+    key: InstrumentedAttribute[T] | Column[T],
+    rows: Mapping[T, dict[str, Any]],
+    *,
+    chunk_size: int | None = None,
+) -> None:
+    """Insert the rows whose primary key is not in the table yet.
+
+    For rows that are only ever inserted, never updated or deleted, such as
+    content-addressed ones. Each chunk of keys is first read, which takes no
+    lock: an ``INSERT`` meeting an existing key would lock its row until the
+    transaction ends, so transactions storing the same rows, all already
+    there, would wait on one another. The keys not found are then inserted,
+    skipping one another transaction has inserted since. Only a duplicate
+    key is skipped: unlike ``INSERT IGNORE``, which turns any error into a
+    warning and drops the row, a row the database refuses raises.
+
+    Keys are sorted, so concurrent transactions inserting overlapping rows
+    lock them in the same order and cannot deadlock on each other.
+
+    Args:
+        conn: Connection to run the statements on.
+        key: The primary key column of the table, as a table column or a
+            mapped attribute.
+        rows: The other columns of each row, by column key or attribute
+            name, keyed by primary key; nothing is run if it is empty.
+        chunk_size: Largest number of rows read or inserted at once;
+            ``IN_CHUNK_SIZE`` if not given.
+
+    Raises:
+        NotImplementedError: On a database other than MySQL, MariaDB or
+            SQLite.
+    """
+    table = key.class_ if isinstance(key, InstrumentedAttribute) else key.table
+    for chunk in _chunks(rows, chunk_size):
+        found = (await conn.execute(select(key).where(key.in_(chunk)))).scalars()
+        existing = {_sort_key(value) for value in found}
+        values = [
+            {key.key: value, **rows[value]}
+            for value in chunk
+            if _sort_key(value) not in existing
+        ]
+        if not values:
+            continue
+        stmt: Insert
+        match conn.dialect.name:
+            case "mysql":
+                stmt = mysql_insert(table).values(values)
+                stmt = stmt.on_duplicate_key_update({key: key})
+            case "sqlite":
+                stmt = sqlite_insert(table).values(values)
+                stmt = stmt.on_conflict_do_nothing(index_elements=[key])
+            case dialect:
+                raise NotImplementedError(f"insert on {dialect!r}")
+        await conn.execute(stmt)

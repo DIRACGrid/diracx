@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 from functools import partial
 from typing import Any, NamedTuple, TypeAlias
@@ -35,6 +35,7 @@ from diracx.db.sql.utils import (
     chunks,
     execute_in_chunks,
     fetch_in_chunks,
+    insert_new_in_chunks,
     utcnow,
 )
 from diracx.db.sql.utils.counters import counter_locks_table, journalled_counters
@@ -156,28 +157,6 @@ class TransformationDB(BaseSQLDB):
                 .prefix_with("OR IGNORE", dialect="sqlite"),
                 rows,
             )
-
-    async def insert_processes(self, processes: dict[bytes, dict[str, Any]]) -> None:
-        """Store process documents unless one with their hash already exists.
-
-        Args:
-            processes: Documents keyed by the content hash of their canonical
-                form; empty is a no-op.
-        """
-        # TODO(#1080): placeholder until the content-addressed process store
-        if not processes:
-            return
-        await self.conn.execute(
-            insert(Processes)
-            .prefix_with("IGNORE", dialect="mysql")
-            .prefix_with("OR IGNORE", dialect="sqlite")
-            .values(
-                [
-                    {"process_id": process_id, "process": process}
-                    for process_id, process in processes.items()
-                ]
-            )
-        )
 
     async def insert_workgraph(
         self,
@@ -545,23 +524,155 @@ class TransformationDB(BaseSQLDB):
         return row.ProcessID, row.RequirementsTemplate or {}
 
     async def insert_requirements(
-        self, requirements_id: bytes, requirements: dict[str, Any]
+        self, requirements: Mapping[bytes, dict[str, Any]]
     ) -> None:
-        """Store a requirement set unless one with its hash already exists.
+        """Store requirement sets unless one with their hash already exists.
+
+        As :meth:`insert_processes` does.
 
         Args:
-            requirements_id: Content hash of the canonicalised set.
-            requirements: The requirement set.
+            requirements: Requirement sets keyed by the content hash of their
+                canonical form.
+
+        Raises:
+            sqlalchemy.exc.DBAPIError: If the database refuses a set.
+        """
+        await insert_new_in_chunks(
+            self.conn,
+            RequirementsTemplates.requirements_template_id,
+            {key: {"requirements_template": r} for key, r in requirements.items()},
+        )
+
+    async def insert_processes(self, processes: Mapping[bytes, dict[str, Any]]) -> None:
+        """Store process documents unless one with their hash already exists.
+
+        Storing a document that is already present is a no-op which takes no
+        lock, so concurrent submissions of the same process neither fail nor
+        wait on each other. A document the database refuses raises: MariaDB
+        checks that ``Process`` is valid JSON, which fails from 32 levels
+        deep, and MySQL's JSON type refuses more than 100.
+
+        Args:
+            processes: Documents keyed by content hash.
+
+        Raises:
+            sqlalchemy.exc.DBAPIError: If the database refuses a document.
+        """
+        await insert_new_in_chunks(
+            self.conn,
+            Processes.process_id,
+            {key: {"process": process} for key, process in processes.items()},
+        )
+
+    async def get_processes(
+        self, process_ids: Iterable[bytes]
+    ) -> dict[bytes, dict[str, Any]]:
+        """Fetch stored process documents by content hash.
+
+        Args:
+            process_ids: Content hashes to fetch.
+
+        Returns:
+            The documents found, keyed by content hash.
+        """
+        rows = await fetch_in_chunks(
+            self.conn,
+            lambda chunk: select(Processes.process_id, Processes.process).where(
+                Processes.process_id.in_(chunk)
+            ),
+            process_ids,
+        )
+        return {pid: process for pid, process in rows}
+
+    async def lock_transformation_process(
+        self, transformation_id: AnyUUID
+    ) -> tuple[TransformationStatus, bytes] | None:
+        """Lock a compute transformation's row and return what it runs.
+
+        The row stays locked until the transaction ends, so that its status
+        and process cannot change under a caller about to change them.
+
+        Args:
+            transformation_id: The transformation.
+
+        Returns:
+            Its status and process identity, or ``None`` if there is no
+            compute transformation with that id.
+        """
+        row = (
+            await self.conn.execute(
+                select(Transformations.status, ComputeTransformations.process_id)
+                .join(
+                    ComputeTransformations,
+                    ComputeTransformations.transformation_id
+                    == Transformations.transformation_id,
+                )
+                .where(Transformations.transformation_id == transformation_id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        status, process_id = row
+        return status, process_id
+
+    async def replace_transformation_process(
+        self,
+        transformation_id: AnyUUID,
+        old: bytes,
+        new: bytes,
+        *,
+        author: str,
+        message: str,
+        data: dict[str, Any] | None = None,
+    ) -> int:
+        """Point a compute transformation and its undispatched parcels at another process.
+
+        Only ``Unassigned`` parcels running ``old`` change: from ``Reserved``
+        on, a parcel has been or is being handed to a backend, and keeps the
+        process it was created with as the record of what it ran. The change
+        is recorded as a ``ProcessReplaced`` event in ``TransformationLog``,
+        whose data includes how many parcels were repointed.
+
+        Args:
+            transformation_id: The transformation, locked with
+                :meth:`lock_transformation_process`.
+            old: Identity of the process it runs now.
+            new: Identity of the stored process it runs from now on.
+            author: Who made the change.
+            message: Why.
+            data: Event detail.
+
+        Returns:
+            How many parcels were repointed.
         """
         await self.conn.execute(
-            insert(RequirementsTemplates)
-            .prefix_with("IGNORE", dialect="mysql")
-            .prefix_with("OR IGNORE", dialect="sqlite")
-            .values(
-                requirements_template_id=requirements_id,
-                requirements_template=requirements,
+            update(ComputeTransformations)
+            .where(ComputeTransformations.transformation_id == transformation_id)
+            .values(process_id=new)
+        )
+        unassigned = select(Parcels.parcel_id).where(
+            Parcels.transformation_id == transformation_id,
+            Parcels.status == ParcelStatus.UNASSIGNED,
+        )
+        repointed = await self.conn.execute(
+            update(ComputeParcels)
+            .where(
+                ComputeParcels.parcel_id.in_(unassigned),
+                ComputeParcels.process_id == old,
+            )
+            .values(process_id=new)
+        )
+        await self.conn.execute(
+            insert(TransformationLog).values(
+                transformation_id=transformation_id,
+                event_type="ProcessReplaced",
+                author=author,
+                message=message,
+                data={**(data or {}), "repointed_parcels": repointed.rowcount},
             )
         )
+        return repointed.rowcount
 
     async def insert_compute_parcels(
         self,

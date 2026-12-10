@@ -12,6 +12,7 @@ __all__ = [
     "DocumentUpsertError",
     "IAMClientError",
     "IAMServerError",
+    "IncompatibleProcessError",
     "InputStatusConflictError",
     "InvalidCredentialsError",
     "InvalidFeederStateError",
@@ -24,11 +25,15 @@ __all__ = [
     "PilotAlreadyAssociatedWithJobError",
     "PilotAlreadyExistsError",
     "PilotNotFoundError",
+    "ProcessNotFoundError",
+    "ProcessReplacementError",
+    "ProcessReplacementForbiddenError",
     "SandboxAlreadyAssignedError",
     "SandboxAlreadyInsertedError",
     "SandboxNotFoundError",
     "TokenNotFoundError",
     "TransformationNotFoundError",
+    "TransformationNotPausedError",
     "WorkgraphNotFoundError",
 ]
 
@@ -272,6 +277,34 @@ class InvalidParcelTransitionError(DiracError):
             f"Parcels cannot move from {from_status} to {to_status}"
             + (f" ({detail})" if detail else "")
         )
+
+
+class ProcessNotFoundError(DiracError):
+    """Raised when a CWL process is not in the process store (DX-ADR-004).
+
+    Attributes:
+        process_id: Identity of the missing process.
+    """
+
+    def __init__(self, process_id: bytes):
+        self.process_id = process_id
+        super().__init__(f"Process {process_id.hex()} not found")
+
+
+class ProcessReplacementError(DiracError):
+    """An operator's replacement of a transformation's process was refused."""
+
+
+class ProcessReplacementForbiddenError(ProcessReplacementError):
+    """The caller may not change what a transformation runs."""
+
+
+class TransformationNotPausedError(ProcessReplacementError):
+    """A transformation's process can only be replaced while it is paused."""
+
+
+class IncompatibleProcessError(ProcessReplacementError):
+    """A replacement does not take and produce what the process it replaces did."""
 
 
 class InvalidWorkgraphError(DiracError):

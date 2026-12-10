@@ -181,12 +181,21 @@ def test_prefixed_dirac_names_are_refused():
     assert "uses the $namespaces prefix 'dirac'" in error
 
 
-def test_not_self_contained():
+def test_run_outside_the_document():
+    """cwl-utils validation reads nothing, so a run in another file is refused."""
     document = simulation()
     step_of(document)["run"] = "transformations/gauss.cwl"
     (error,) = errors_of(document)
-    assert "'transformations/gauss.cwl'" in error
-    assert "is not in $graph" in error
+    assert "undefined reference to `transformations/gauss.cwl`" in error
+
+
+def test_malformed_process_is_refused():
+    """check_submission validates every entry with cwl-utils first."""
+    document = simulation()
+    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
+    gauss["baseCommand"] = {"not": "a command"}
+    (error,) = errors_of(document)
+    assert error.startswith("Object `#gauss.cwl` is not valid")
 
 
 def test_policy_refuses_built_image():
@@ -200,12 +209,23 @@ def test_policy_refuses_built_image():
     assert "dockerFile" in error
 
 
-def test_policy_refuses_unknown_requirement():
+def test_policy_refuses_unknown_hint():
+    """cwl-utils accepts any hint; check_policy accepts only those it knows."""
+    document = simulation()
+    gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
+    gauss["hints"] = [{"class": "https://example.org/cwl#Custom"}]
+    (error,) = errors_of(document)
+    assert "https://example.org/cwl#Custom hint" in error
+
+
+def test_unknown_requirement_is_refused():
+    """cwl-utils refuses it before check_policy, which refuses it too."""
     document = simulation()
     gauss = next(e for e in document["$graph"] if e["id"] == "#gauss.cwl")
     gauss["requirements"] = [{"class": "https://example.org/cwl#Custom"}]
     (error,) = errors_of(document)
-    assert "https://example.org/cwl#Custom" in error
+    assert "`#gauss.cwl` is not valid" in error
+    assert "the `requirements` field is not valid" in error
 
 
 def test_policy_refuses_oversized_process():
@@ -324,6 +344,25 @@ def test_inline_run_of_graph_entries():
     assert error.startswith("steps.MCSimulation.run: an inline process running")
 
 
+def test_inline_run_of_graph_entries_nested_deeper():
+    """Found however deep the inline workflow running a $graph entry is."""
+    document = simulation()
+    inner = {
+        "class": "Workflow",
+        "inputs": [],
+        "outputs": [],
+        "steps": [{"id": "#inner/gauss", "run": "#gauss.cwl", "in": [], "out": []}],
+    }
+    step_of(document)["run"] = {
+        "class": "Workflow",
+        "inputs": [],
+        "outputs": [],
+        "steps": [{"id": "#outer/inner", "run": inner, "in": [], "out": []}],
+    }
+    (error,) = errors_of(document)
+    assert error.startswith("steps.MCSimulation.run: an inline process running")
+
+
 def test_unknown_source():
     document = simulation()
     step_of(document)["in"][0]["source"] = "#main/nothing"
@@ -379,7 +418,8 @@ def test_repeated_input_id():
 def test_non_string_id():
     document = load("parameters-only.cwl")
     document["inputs"] = [{"id": 7, "type": "string"}]
-    assert "inputs: an id must be a string, not 7" in errors_of(document)
+    (error,) = errors_of(document)
+    assert "the `id` field is not valid" in error
 
 
 def test_repeated_step_input_id():
