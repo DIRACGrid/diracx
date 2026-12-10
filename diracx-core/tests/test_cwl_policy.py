@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from diracx.core.cwl import PolicyViolationError, check_policy
+from diracx.core.cwl import DIRAC_NAMESPACE, PolicyViolationError, check_policy
 from diracx.core.cwl.identity import MAX_INLINE_DEPTH
 from diracx.core.cwl.policy import MAX_DOCUMENT_BYTES, MAX_PROCESS_BYTES
 
@@ -83,11 +83,42 @@ def test_unknown_hints_are_refused():
         check_policy(tool(hints=[{"class": "http://example.org/cwl#Thing"}]))
 
 
-def test_dirac_classes_are_hints_only():
-    cls = "https://diracgrid.org/cwl#Transformation"
-    check_policy(tool(hints=[{"class": cls, "group_size": 4}]))
+def test_dirac_hints_are_refused():
+    """They are submitted beside the document, where cwltool cannot rewrite them."""
+    hint = {"class": DIRAC_NAMESPACE + "Transformation", "group_size": 4}
+    with pytest.raises(
+        PolicyViolationError,
+        match="#main: dirac:Transformation must be submitted in hints, not in",
+    ):
+        check_policy(tool(hints=[hint]))
+
+
+def test_dirac_hints_in_map_form_are_refused():
+    with pytest.raises(PolicyViolationError, match="#main: dirac:Workgraph must"):
+        check_policy(tool(hints={DIRAC_NAMESPACE + "Workgraph": {"type": "T"}}))
+
+
+def test_dirac_fields_are_refused():
+    seed = {"id": "#main/seed", "type": "string", DIRAC_NAMESPACE + "Feeder": {}}
+    with pytest.raises(PolicyViolationError, match="#main/seed: dirac:Feeder must"):
+        check_policy(tool(inputs=[seed]))
+
+
+def test_dirac_requirements_are_refused():
+    cls = DIRAC_NAMESPACE + "Transformation"
     with pytest.raises(PolicyViolationError, match="requires https://diracgrid.org"):
         check_policy(tool(requirements=[{"class": cls}]))
+
+
+def test_a_dirac_hint_is_reported_once():
+    hint = {"class": DIRAC_NAMESPACE + "Transformation"}
+    with pytest.raises(PolicyViolationError) as exc_info:
+        check_policy(tool(hints=[hint]))
+    assert str(exc_info.value).count("Transformation") == 1
+
+
+def test_the_submitted_fixture_passes():
+    check_policy(json.loads(FIXTURE.read_text()))
 
 
 def test_oversized_processes_are_refused():

@@ -55,6 +55,13 @@ are not a list or map of objects, and one nested too deeply to be read.
 Inline `run` bodies may nest 32 deep: `cwltool --pack` makes an entry of every
 process a step runs, so real documents nest none or a handful.
 
+The document holds none of DiracX's own `dirac:` hints and fields: the client
+takes them out of the CWL files before packing and submits them beside it,
+by the id of the object that held them, and the submission policy refuses a
+document still carrying any. They say how DiracX schedules the work, not
+what runs, so editing a transformation's packer does not make its process
+another one.
+
 Then `decompose` hashes each process with `diracx.core.hashing.hash_json`, as
 submitted, except that each step's `run` is replaced by the identity of the
 process it runs (`proc:sha256-<hex>`), and that what is hashed is
@@ -69,7 +76,7 @@ parents, so a parent's identity covers everything below it (a Merkle tree):
 | `#digi-reco.cwl`   | `89aa5fb8d5f8…` | `80d85694a863…`           |
 | `#boole-moore.cwl` | `31cd3f1f36f1…` | `89aa5fb8d5f8…`           |
 | `#merge.cwl`       | `9d84d8c7268c…` | `80d85694a863…`           |
-| `#main`            | `db52479ec2d7…` | the three transformations |
+| `#main`            | `02a2cb34a6cc…` | the three transformations |
 
 An edit to `lb-run-app.cwl` changes every identity in the table; an edit to
 `merge.cwl` changes only its own and the workgraph's. An inline `run` body is

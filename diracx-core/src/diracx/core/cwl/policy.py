@@ -12,6 +12,7 @@ from typing import Any
 
 from diracx.core.hashing import canonical_json_bytes
 
+from .hints import DIRAC_NAMESPACE, dirac_items
 from .identity import MAX_INLINE_DEPTH, _graph
 
 # Requirement classes every backend can honour, named as in the CWL v1.2
@@ -46,13 +47,6 @@ ALLOWED_HINTS = ALLOWED_REQUIREMENTS | {
     "SoftwareRequirement",
     "WorkReuse",
 }
-
-# DiracX's own classes (``dirac:Transformation``…), accepted as hints only.
-# cwltool --pack writes them with the prefix expanded, and
-# check_self_contained refuses them written with it.
-# TODO: any class under the namespace is accepted for now; list the classes
-# DiracX defines once they are settled.
-DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
 
 # DockerRequirement fields that make the worker node build an image or fetch
 # one from a URL at run time, rather than pull a published one: Apptainer
@@ -110,6 +104,10 @@ def check_policy(document: dict[str, Any]) -> None:
                 "move large content into a sandbox or File input"
             )
         problems.extend(_problems(entry_id, entry))
+    problems.extend(
+        f"{item} must be submitted in hints, not in the document"
+        for item in dirac_items(document)
+    )
     if problems:
         raise PolicyViolationError("; ".join(problems))
 
@@ -154,6 +152,7 @@ def _check(process: dict[str, Any]) -> Iterator[str]:
         for cls in sorted({cls for cls, _ in requirements} - ALLOWED_REQUIREMENTS):
             yield f"requires {cls}, which DiracX does not support"
         for cls in sorted({cls for cls, _ in hints} - ALLOWED_HINTS):
+            # Reported by dirac_items, with where to submit them instead
             if not cls.startswith(DIRAC_NAMESPACE):
                 yield f"has a {cls} hint, which DiracX does not support"
         # Every occurrence: a class may be given more than once, and which one
