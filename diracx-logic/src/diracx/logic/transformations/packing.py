@@ -179,6 +179,9 @@ async def pack_transformation(
     async def apply(batch: _Batch, proposal: PackerProposal) -> None:
         match proposal:
             case ComputeParcel():
+                # Written only with its batch: copy it, so a packer changing
+                # it after the yield cannot change what is written
+                proposal = proposal.model_copy(deep=True)
                 consume(proposal.input_ids)
                 requirements = recursive_merge(template, proposal.requirements or {})
                 requirements_id = hash_json(requirements) if requirements else None

@@ -300,6 +300,47 @@ async def test_requirements_merged_over_template(
     assert n_requirements == 3
 
 
+async def test_a_proposal_changed_after_its_yield_is_written_as_yielded(
+    transformation_db, transformation_id, use_packer
+):
+    await add_inputs(transformation_db, transformation_id, 1)
+
+    async def plugin(*, packer_args, inputs, **_):
+        group = [i.input_id async for i in inputs]
+        parcel = ComputeParcel(
+            input_ids=group,
+            requirements={"tags": ["a"]},
+            parameters={"input": {"value": 1}},
+            metadata={"runs": [1]},
+        )
+        yield parcel
+        # The batch is not written yet
+        parcel.requirements["tags"].append("b")
+        parcel.parameters["input"]["value"] = 2
+        parcel.metadata["runs"].append(2)
+
+    use_packer(plugin)
+    await pack(transformation_db, transformation_id)
+
+    async with transformation_db as db:
+        row = (
+            await db.conn.execute(
+                select(
+                    RequirementsTemplates.requirements_template,
+                    ComputeParcels.parameters,
+                    Parcels.annotations,
+                )
+                .join(RequirementsTemplates)
+                .join(Parcels)
+            )
+        ).one()
+    assert row == (
+        {**TEMPLATE, "tags": ["a"]},
+        {"input": {"value": 1}},
+        {"runs": [1]},
+    )
+
+
 async def test_bad_and_delayed_inputs(transformation_db, transformation_id, use_packer):
     input_ids = await add_inputs(transformation_db, transformation_id, 3)
     later = datetime.now(tz=timezone.utc) + timedelta(hours=1)
