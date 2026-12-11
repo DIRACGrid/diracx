@@ -25,6 +25,7 @@ __all__ = [
     "PackerInput",
     "PackerProposal",
     "PackerSpec",
+    "PackingSummary",
     "ParcelStatus",
     "PluginArgs",
     "SetFeederState",
@@ -68,6 +69,7 @@ from .packer import (
     Packer,
     PackerInput,
     PackerProposal,
+    PackingSummary,
     StorageDelta,
 )
 from .plugins import INJECTED, PluginArgs
