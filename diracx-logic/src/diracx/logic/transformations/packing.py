@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from pydantic import ValidationError
 from uuid_utils import uuid7
 
 from diracx.core.exceptions import ConfigurationError
@@ -36,7 +37,7 @@ from diracx.db.sql.transformation.db import (
     TransformationDB,
 )
 
-from .plugins import PACKER_KIND, load_plugin
+from .plugins import PACKER_KIND, load_plugin, validate_plugin_args
 
 logger = logging.getLogger(__name__)
 
@@ -117,12 +118,16 @@ async def pack_transformation(
             transformation_id
         )
 
-    plugin, args_model = load_plugin(PACKER_KIND, transformation["packer"])
+    packer_name = transformation["packer"]
+    plugin, _ = load_plugin(PACKER_KIND, packer_name)
     try:
-        packer_args = args_model.model_validate(transformation["packer_args"] or {})
-    except ValueError as e:
+        packer_args = validate_plugin_args(
+            PACKER_KIND, packer_name, transformation["packer_args"]
+        )
+    except ValidationError as e:
         raise ConfigurationError(
-            f"Invalid arguments for packer {transformation['packer']!r}: {e}"
+            f"Invalid arguments for packer {packer_name!r} "
+            f"of transformation {transformation_id}: {e}"
         ) from e
     feeder_active = (
         transformation["feeder"] is not None and transformation["feeder_enabled"]

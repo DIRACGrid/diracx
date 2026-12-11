@@ -38,7 +38,7 @@ from diracx.db.sql.transformation.schema import (
     Transformations,
     Workgraphs,
 )
-from diracx.logic.transformations import packing
+from diracx.logic.transformations import packing, plugins
 from diracx.logic.transformations.packers import (
     FixedSizePackerArgs,
     fixed_size_packer,
@@ -115,8 +115,9 @@ async def transformation_id(transformation_db: TransformationDB) -> UUID:
 @pytest.fixture
 def use_packer(monkeypatch):
     def use(plugin, args_model=FixedSizePackerArgs):
+        # Behind both load_plugin and validate_plugin_args
         monkeypatch.setattr(
-            packing, "load_plugin", lambda kind, name: (plugin, args_model)
+            plugins, "_load_plugin", lambda kind, name: (plugin, args_model)
         )
 
     use(fixed_size_packer)
@@ -507,7 +508,9 @@ async def test_unknown_transformation(transformation_db, use_packer):
 
 async def test_invalid_packer_args(transformation_db, transformation_id, use_packer):
     await set_transformation(transformation_db, packer_args={"group_size": 0})
-    with pytest.raises(ConfigurationError, match="Invalid arguments"):
+    with pytest.raises(
+        ConfigurationError, match=f"of transformation {transformation_id}"
+    ):
         await pack(transformation_db, transformation_id)
 
 
