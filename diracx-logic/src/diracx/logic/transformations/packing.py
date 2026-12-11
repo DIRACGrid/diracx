@@ -89,7 +89,8 @@ async def pack_transformation(
         max_inputs: Maximum number of inputs offered to the packer.
 
     Returns:
-        What the invocation did.
+        Summary of what the packer did: the parcels created, and how many
+        inputs ended up in each state.
 
     Raises:
         NotImplementedError: For data transformations and data parcels, which
