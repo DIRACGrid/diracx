@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import get_args, get_type_hints
 from unittest.mock import AsyncMock
-from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
-from uuid_utils import uuid7
+from uuid_utils import UUID, uuid7
 
-from diracx.core.models.transformation import TransformationStatus
-from diracx.logic.transformations import PackingSummary
+from diracx.core.exceptions import (
+    ConfigurationError,
+    InputStatusConflictError,
+    TransformationNotFoundError,
+)
+from diracx.core.models.transformation import PackingSummary, TransformationStatus
 from diracx.tasks.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
 from diracx.tasks.plumbing.factory import load_task_registry
@@ -79,6 +82,7 @@ async def test_sweep_schedules_one_task_per_active_transformation(monkeypatch):
 
     assert await PackerSweepTask().execute(transformation_db) == 2
 
+    # Only Active transformations are listed
     transformation_db.list_transformation_ids.assert_awaited_once_with(
         TransformationStatus.ACTIVE
     )
@@ -103,8 +107,8 @@ async def test_pack_task_delegates_to_logic(monkeypatch):
     assert result["parcels_created"] == 1
     assert result["inputs_assigned"] == 2
     pack_transformation.assert_awaited_once_with(
-        transformation_db,
         UUID(str(transformation_id)),
+        transformation_db=transformation_db,
         flush=True,
         max_inputs=packer_module._settings.max_inputs_per_invocation,
     )
@@ -115,3 +119,22 @@ def test_pack_task_leaves_transactions_to_the_packer():
     hints = get_type_hints(PackTransformationTask.execute, include_extras=True)
     markers = get_args(hints["transformation_db"])[1:]
     assert any(isinstance(m, NoTransaction) for m in markers)
+
+
+@pytest.mark.parametrize(
+    "exception",
+    [
+        ConfigurationError("no such packer"),
+        NotImplementedError("data transformations"),
+        TransformationNotFoundError(uuid7()),
+        TypeError("not a proposal"),
+        ValueError("input not offered"),
+    ],
+)
+def test_permanent_errors_are_not_retried(exception):
+    assert PackTransformationTask.retry_policy.schedule_retry(1, exception) is None
+
+
+def test_conflicts_are_retried():
+    exception = InputStatusConflictError(uuid7())
+    assert PackTransformationTask.retry_policy.schedule_retry(1, exception) is not None

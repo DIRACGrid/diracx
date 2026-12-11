@@ -43,7 +43,10 @@ from diracx.logic.transformations.packers import (
     FixedSizePackerArgs,
     fixed_size_packer,
 )
-from diracx.logic.transformations.packing import pack_transformation
+from diracx.logic.transformations.packing import (
+    list_packable_transformation_ids,
+    pack_transformation,
+)
 
 PROCESS_ID = b"\x0a" * 32
 TEMPLATE = {"cpu": 1, "platform": "x86_64", "disk": {"scratch_gb": 10, "io": "local"}}
@@ -490,6 +493,18 @@ def test_the_core_moves_are_in_the_state_machine():
     """The core moves inputs only along edges of DX-ADR-005."""
     allowed = INPUT_TRANSITIONS[InputStatus.UNASSIGNED]
     assert {InputStatus.ASSIGNED, InputStatus.PROBLEMATIC} <= allowed
+
+
+async def test_only_active_transformations_are_packable(
+    transformation_db, transformation_id
+):
+    async with transformation_db as db:
+        assert await list_packable_transformation_ids(transformation_db=db) == [
+            transformation_id
+        ]
+    await set_transformation(transformation_db, status=TransformationStatus.PAUSED)
+    async with transformation_db as db:
+        assert await list_packable_transformation_ids(transformation_db=db) == []
 
 
 async def test_inactive_transformation_is_skipped(

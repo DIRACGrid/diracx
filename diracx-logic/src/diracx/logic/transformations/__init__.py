@@ -14,6 +14,7 @@ __all__ = [
     "fixed_size_packer",
     "integer_feeder",
     "list_feedable_transformation_ids",
+    "list_packable_transformation_ids",
     "load_plugin",
     "pack_transformation",
     "set_parcel_status",
@@ -25,7 +26,7 @@ __all__ = [
 from .feeders import IntegerFeederArgs, integer_feeder
 from .feeding import feed_transformation, list_feedable_transformation_ids
 from .packers import FixedSizePackerArgs, fixed_size_packer
-from .packing import pack_transformation
+from .packing import list_packable_transformation_ids, pack_transformation
 from .parcels import set_parcel_status
 from .plugins import (
     FEEDER_KIND,
