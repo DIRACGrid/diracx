@@ -17,7 +17,7 @@ One rule applies throughout: **plugins propose, the core writes.**
 4. It checks and applies each proposal the plugin yields, writing and committing parcels in batches. Each commit releases the row locks taken so far, so a long run does not hold up the feeder.
 5. Inputs the plugin did not use stay `Unassigned`; their row locks are released at the next commit.
 
-If anything fails, whether a check, the plugin or the database, the task fails and only the batch in progress rolls back. Batches already committed stay, and the inputs of the failed batch stay `Unassigned`, so the next run carries on from there. A failure that would repeat on every attempt, such as a missing transformation or plugin, invalid `PackerArgs` or an invalid proposal, is not retried: it needs an operator. Other failures, such as an input that changed status under the run, are retried with exponential backoff.
+If anything fails, whether a check, the plugin or the database, the task fails and only the batch in progress rolls back. Batches already committed stay, and the inputs of the failed batch stay `Unassigned`, so the next run carries on from there. A transformation deleted after the sweep listed it is skipped.
 
 The packer mutex is needed because inputs the plugin holds back are locked only until the batch that claimed them commits, so an overlapping run could take them, and the first run would then fail when it writes them.
 

@@ -9,11 +9,7 @@ import pytest
 from pydantic import ValidationError
 from uuid_utils import UUID, uuid7
 
-from diracx.core.exceptions import (
-    ConfigurationError,
-    InputStatusConflictError,
-    TransformationNotFoundError,
-)
+from diracx.core.exceptions import TransformationNotFoundError
 from diracx.core.models.transformation import PackingSummary, TransformationStatus
 from diracx.tasks.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
@@ -121,20 +117,15 @@ def test_pack_task_leaves_transactions_to_the_packer():
     assert any(isinstance(m, NoTransaction) for m in markers)
 
 
-@pytest.mark.parametrize(
-    "exception",
-    [
-        ConfigurationError("no such packer"),
-        NotImplementedError("data transformations"),
-        TransformationNotFoundError(uuid7()),
-        TypeError("not a proposal"),
-        ValueError("input not offered"),
-    ],
-)
-def test_permanent_errors_are_not_retried(exception):
-    assert PackTransformationTask.retry_policy.schedule_retry(1, exception) is None
+async def test_pack_task_skips_a_removed_transformation(monkeypatch):
+    transformation_id = uuid7()
+    pack_transformation = AsyncMock(
+        side_effect=TransformationNotFoundError(transformation_id)
+    )
+    monkeypatch.setattr(packer_module, "pack_transformation", pack_transformation)
 
+    result = await PackTransformationTask(
+        transformation_id=str(transformation_id)
+    ).execute(AsyncMock())
 
-def test_conflicts_are_retried():
-    exception = InputStatusConflictError(uuid7())
-    assert PackTransformationTask.retry_policy.schedule_retry(1, exception) is not None
+    assert result == PackingSummary(skipped=True).model_dump()
