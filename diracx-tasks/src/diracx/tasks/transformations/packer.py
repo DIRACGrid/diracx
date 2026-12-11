@@ -11,13 +11,14 @@ when it runs, which locks it holds, and whether a failed run is retried.
 from __future__ import annotations
 
 import dataclasses
-from datetime import datetime
+import logging
 from typing import Annotated, Any
 
 from pydantic import PositiveInt
 from uuid_utils import UUID
 
-from diracx.core.exceptions import ConfigurationError, TransformationNotFoundError
+from diracx.core.exceptions import TransformationNotFoundError
+from diracx.core.models.transformation import PackingSummary
 from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
 from diracx.logic.transformations import (
@@ -31,6 +32,8 @@ from diracx.tasks.plumbing.lock_registry import TRANSFORMATION
 from diracx.tasks.plumbing.locks import BaseLock, MutexLock, SharedRWLock
 from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
+
+logger = logging.getLogger(__name__)
 
 
 class PackerSettings(ServiceSettingsBase):
@@ -56,39 +59,6 @@ class PackerSettings(ServiceSettingsBase):
 
 
 _settings = PackerSettings()
-
-
-class PackerRetryPolicy(ExponentialBackoff):
-    """Retry a packer run, unless retrying cannot change its outcome.
-
-    A missing transformation, a missing or broken plugin, invalid arguments,
-    an unsupported transformation or parcel kind, and a packer yielding
-    something other than a valid proposal fail the same way on every attempt:
-    they need an operator, not a retry.
-    """
-
-    def schedule_retry(self, attempt: int, exception: Exception) -> datetime | None:
-        """Schedule a retry with exponential backoff, or none for a permanent error.
-
-        Args:
-            attempt: The current retry attempt number (starting from 1).
-            exception: The exception that made the run fail.
-
-        Returns:
-            The time of the next retry, or None if the run is not retried.
-        """
-        if isinstance(
-            exception,
-            (
-                ConfigurationError,
-                NotImplementedError,
-                TransformationNotFoundError,
-                TypeError,
-                ValueError,
-            ),
-        ):
-            return None
-        return super().schedule_retry(attempt, exception)
 
 
 @dataclasses.dataclass
@@ -128,7 +98,7 @@ class PackTransformationTask(BaseTask):
     """Run one transformation's packer once, with ``pack_transformation``.
 
     The transformation may have changed since the sweep listed it: a run for
-    one that is no longer ``Active`` does nothing.
+    one that is no longer ``Active``, or that was deleted, does nothing.
 
     Attributes:
         transformation_id: The transformation to pack.
@@ -137,7 +107,7 @@ class PackTransformationTask(BaseTask):
 
     priority = Priority.NORMAL
     size = Size.MEDIUM
-    retry_policy = PackerRetryPolicy(base_delay_seconds=30, max_retries=3)
+    retry_policy = ExponentialBackoff(base_delay_seconds=30, max_retries=3)
 
     # Kept as a string: task arguments are serialised with msgpack, which
     # does not know UUIDs
@@ -174,10 +144,16 @@ class PackTransformationTask(BaseTask):
         Returns:
             The run's ``PackingSummary``, as a dict.
         """
-        summary = await pack_transformation(
-            UUID(self.transformation_id),
-            transformation_db=transformation_db,
-            flush=self.flush,
-            max_inputs=_settings.max_inputs_per_invocation,
-        )
+        try:
+            summary = await pack_transformation(
+                UUID(self.transformation_id),
+                transformation_db=transformation_db,
+                flush=self.flush,
+                max_inputs=_settings.max_inputs_per_invocation,
+            )
+        except TransformationNotFoundError:
+            logger.info(
+                "Transformation %s was removed, skipping", self.transformation_id
+            )
+            summary = PackingSummary(skipped=True)
         return summary.model_dump()
