@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/DIRACGrid/diracx/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### Features
+
+* **logic:** pack a transformation's inputs into parcels ([#1152](https://github.com/DIRACGrid/diracx/issues/1152)) ([9cf5c4d](https://github.com/DIRACGrid/diracx/commit/9cf5c4d163a835d9a88c33072337daa17c10a6a5))
+
 ## [0.9.0](https://github.com/DIRACGrid/diracx/compare/v0.8.0...v0.9.0) (2026-12-08)
 
 
