@@ -93,5 +93,5 @@ The tasks are configured with environment variables, listed in the [environment 
 ## Current limitations
 
 - `DataParcel` proposals and transformations of the Data kind raise `NotImplementedError`.
-- The journalled counters of DX-ADR-009 are not written yet, and `input_overview` is computed with a `GROUP BY` over `Inputs` ([#1085](https://github.com/DIRACGrid/diracx/issues/1085)).
+- The journalled counters of DX-ADR-009 are not written yet, and `input_overview` is computed with a `GROUP BY` over `Inputs` ([#1238](https://github.com/DIRACGrid/diracx/issues/1238)).
 - Plugins receive only the arguments above. Injecting databases and settings into them, as DX-ADR-006 describes, is not implemented yet.
