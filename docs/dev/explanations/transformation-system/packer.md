@@ -94,4 +94,5 @@ The tasks are configured with environment variables, listed in the [environment 
 
 - `DataParcel` proposals and transformations of the Data kind raise `NotImplementedError`.
 - The journalled counters of DX-ADR-009 are not written yet, and `input_overview` is computed with a `GROUP BY` over `Inputs` ([#1238](https://github.com/DIRACGrid/diracx/issues/1238)).
+- The sweep schedules a run for every `Active` transformation each time, even if one is still queued or running for it, so runs that outlast the sweep interval pile up as repeated lock contention ([#1413](https://github.com/DIRACGrid/diracx/issues/1413)).
 - Plugins receive only the arguments above. Injecting databases and settings into them, as DX-ADR-006 describes, is not implemented yet.
