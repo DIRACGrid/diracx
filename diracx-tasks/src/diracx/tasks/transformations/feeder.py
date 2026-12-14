@@ -11,6 +11,7 @@ when it runs, which locks it holds, and whether a failed run is retried.
 from __future__ import annotations
 
 import dataclasses
+import logging
 from datetime import datetime
 from typing import Annotated
 
@@ -36,6 +37,8 @@ from diracx.tasks.plumbing.locks import BaseLock, MutexLock, SharedRWLock
 from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
 
+logger = logging.getLogger(__name__)
+
 
 class FeederSettings(ServiceSettingsBase):
     """Settings controlling the transformation feeders."""
@@ -58,10 +61,9 @@ _settings = FeederSettings()
 class FeederRetryPolicy(ExponentialBackoff):
     """Retry a feeder run, unless retrying cannot change its outcome.
 
-    A missing transformation, a missing or broken plugin, invalid arguments,
-    an unreadable bookmark and a feeder yielding something other than a
-    proposal fail the same way on every attempt: they need an operator, not a
-    retry.
+    A missing or broken plugin, invalid arguments, an unreadable bookmark and
+    a feeder yielding something other than a proposal fail the same way on
+    every attempt: they need an operator, not a retry.
     """
 
     def schedule_retry(self, attempt: int, exception: Exception) -> datetime | None:
@@ -79,7 +81,6 @@ class FeederRetryPolicy(ExponentialBackoff):
             (
                 ConfigurationError,
                 InvalidFeederStateError,
-                TransformationNotFoundError,
                 TypeError,
             ),
         ):
@@ -123,8 +124,8 @@ class FeedTransformationTask(BaseTask):
     """Run one transformation's feeder once, with ``feed_transformation``.
 
     The transformation may have changed since the sweep listed it: a run for
-    one that is no longer ``Active``, or whose feeder is no longer enabled,
-    does nothing.
+    one that is no longer ``Active``, whose feeder is no longer enabled, or
+    that no longer exists, does nothing.
     """
 
     priority = Priority.NORMAL
@@ -162,8 +163,15 @@ class FeedTransformationTask(BaseTask):
             transformation_db: Transformation database, not in a transaction.
 
         Returns:
-            True if the feeder ran, False if the transformation was skipped.
+            True if the feeder ran, False if the transformation was skipped,
+            including when it no longer exists.
         """
-        return await feed_transformation(
-            transformation_db, UUID(self.transformation_id)
-        )
+        try:
+            return await feed_transformation(
+                transformation_db, UUID(self.transformation_id)
+            )
+        except TransformationNotFoundError:
+            logger.info(
+                "Transformation %s no longer exists, skipping", self.transformation_id
+            )
+            return False

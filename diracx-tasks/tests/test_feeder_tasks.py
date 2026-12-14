@@ -13,11 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, insert, select
 from uuid_utils import UUID, uuid7
 
-from diracx.core.exceptions import (
-    ConfigurationError,
-    InvalidFeederStateError,
-    TransformationNotFoundError,
-)
+from diracx.core.exceptions import ConfigurationError, InvalidFeederStateError
 from diracx.core.models.transformation import (
     InputStatus,
     TransformationKind,
@@ -160,16 +156,25 @@ async def test_feed_skips_a_transformation_no_longer_feedable(
     assert await feed(transformation_db, transformation_id) is False
 
 
+async def test_feed_skips_a_removed_transformation(
+    transformation_db: TransformationDB, caplog: pytest.LogCaptureFixture
+):
+    transformation_id = uuid7()
+
+    with caplog.at_level("INFO", logger=feeder_module.__name__):
+        assert await feed(transformation_db, transformation_id) is False
+    assert f"Transformation {transformation_id} no longer exists" in caplog.text
+
+
 @pytest.mark.parametrize(
     ("exception", "retried"),
     [
         (ConfigurationError("No feeder named 'Typo'"), False),
         (InvalidFeederStateError({"next_seed": "3"}), False),
-        (TransformationNotFoundError(uuid7()), False),
         (TypeError("Feeder yielded 'oops', not a proposal"), False),
         (RuntimeError("Database went away"), True),
     ],
-    ids=["configuration", "bookmark", "not-found", "bad-yield", "transient"],
+    ids=["configuration", "bookmark", "bad-yield", "transient"],
 )
 def test_feed_is_retried_only_after_a_transient_error(exception, retried):
     retry_at = FeedTransformationTask.retry_policy.schedule_retry(1, exception)
