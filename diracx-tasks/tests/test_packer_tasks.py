@@ -57,6 +57,25 @@ def test_pack_task_takes_a_packer_mutex_and_a_shared_status_lock():
     assert other_status.redis_key != status.redis_key
 
 
+@pytest.mark.parametrize(
+    "spelling",
+    [str.upper, lambda s: s.replace("-", ""), lambda s: "{" + s + "}"],
+)
+def test_pack_task_locks_one_spelling_of_the_transformation_id(spelling):
+    canonical = str(uuid7())
+    task = PackTransformationTask(transformation_id=spelling(canonical))
+    assert task.transformation_id == canonical
+    assert [lock.redis_key for lock in task.execution_locks] == [
+        lock.redis_key
+        for lock in PackTransformationTask(transformation_id=canonical).execution_locks
+    ]
+
+
+def test_pack_task_rejects_an_id_that_is_not_a_uuid():
+    with pytest.raises(ValueError):
+        PackTransformationTask(transformation_id="not-a-uuid")
+
+
 def test_settings_must_be_positive():
     with pytest.raises(ValidationError):
         packer_module.PackerSettings(interval_seconds=0)
