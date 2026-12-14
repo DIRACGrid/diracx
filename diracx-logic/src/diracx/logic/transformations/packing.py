@@ -155,16 +155,20 @@ async def pack_transformation(
     async def claim() -> AsyncGenerator[PackerInput, None]:
         after = None
         while len(claimed) < max_inputs:
+            limit = min(CLAIM_BATCH_SIZE, max_inputs - len(claimed))
             page = await transformation_db.claim_unassigned_inputs(
                 transformation_id,
                 now=now,
                 after_input_id=after,
-                limit=min(CLAIM_BATCH_SIZE, max_inputs - len(claimed)),
+                limit=limit,
             )
             for packer_input in page:
                 claimed.add(packer_input.input_id)
                 yield packer_input
-            if len(page) < CLAIM_BATCH_SIZE:
+            # SKIP LOCKED leaves out rows locked by other transactions before
+            # LIMIT applies, so a page shorter than asked for means no
+            # unlocked eligible input is left
+            if len(page) < limit:
                 return
             after = page[-1].input_id
 
