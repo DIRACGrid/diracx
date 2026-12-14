@@ -9,7 +9,9 @@ One rule applies throughout: **plugins propose, the core writes.**
 
 ## How a packer run works
 
-`PackerSweepTask` runs periodically and schedules one `PackTransformationTask` for each `Active` transformation. Each of those tasks holds a packer mutex on its transformation id, so two runs for one transformation never overlap while different transformations, and the transformation's own feeder, run in parallel. It also holds the shared side of the transformation's `status` reader-writer lock; anything that changes the status takes the exclusive side, so a Pause waits for a run in progress to finish and the next run sees it. A run commits in batches:
+`PackerSweepTask` runs periodically and schedules one `PackTransformationTask` for each `Active` transformation. Each of those tasks holds a packer mutex on its transformation id, so two runs for one transformation never overlap while different transformations, and the transformation's own feeder, run in parallel. It also holds the shared side of the transformation's `status` reader-writer lock, as the feeder does. Code that changes the status is to take the exclusive side, so that a Pause waits for a run in progress to finish. Nothing takes the exclusive side yet: the first to take it will likely be the task that applies the operations the `Active` hooks return, such as a Pause ([#1241](https://github.com/DIRACGrid/diracx/issues/1241)), and `SharedRWLock` must first recover from a reader that crashed ([#1142](https://github.com/DIRACGrid/diracx/issues/1142)). Until then, a run that has started finishes even if the transformation is paused meanwhile, and the next run sees the new status and skips it.
+
+A run commits in batches:
 
 1. The core loads the transformation. A transformation that is not `Active` is skipped.
 2. It resolves the plugin from the `diracx.transformation.packers` entry point named by `Packer`, and validates `PackerArgs` against the plugin's arguments model.

@@ -118,9 +118,29 @@ class PackTransformationTask(BaseTask):
     def execution_locks(self) -> list[BaseLock]:
         """Return the locks a packer run holds on its transformation.
 
-        The mutex keeps two packer runs for one transformation apart while
-        letting its feeder run alongside; the shared status lock holds off
-        status changes, which take the exclusive side, until the run ends.
+        The two locks guard different things, following the scheme agreed
+        in https://github.com/DIRACGrid/diracx/pull/1102#discussion_r4349787615:
+
+        - ``MutexLock(TRANSFORMATION, id, "packer")`` keeps two packer runs
+          for one transformation apart: both would claim the same
+          ``Unassigned`` inputs. It is scoped to the packer so that the
+          transformation's feeder, which takes its own ``"feeder"`` mutex,
+          runs alongside instead of waiting for it.
+        - ``SharedRWLock(TRANSFORMATION, id, "status")`` keeps the
+          transformation's status from changing under a run. The feeder
+          takes the same shared side, and readers do not block each other.
+          Code that changes the status (operations such as a Pause, hooks,
+          drain or finalize sweeps, actions) is to take
+          ``ExclusiveRWLock(TRANSFORMATION, id, "status")``, so it waits for
+          runs in progress to end and new runs wait for it.
+
+        Nothing takes the exclusive side yet. The first to take it will
+        likely be the task that applies the operations the ``Active`` hooks
+        return, such as a Pause (#1241); moving a drained transformation to
+        ``Finalizing`` would take it too. ``SharedRWLock`` must first
+        recover from a reader that crashed (#1142). Until then the status
+        is read once, without locking the row, when a run starts, so a
+        status change made during a run is seen only by the next one.
 
         Returns:
             The packer mutex and the shared side of the status lock.
