@@ -136,6 +136,15 @@ class FeedTransformationTask(BaseTask):
     # does not know UUIDs
     transformation_id: str
 
+    def __post_init__(self) -> None:
+        """Write ``transformation_id`` in the canonical form of its UUID.
+
+        The lock keys are built from the string, so two spellings of one
+        UUID, such as upper case or without hyphens, would otherwise take
+        different locks on the same transformation.
+        """
+        self.transformation_id = str(UUID(self.transformation_id))
+
     @property
     def execution_locks(self) -> list[BaseLock]:
         """Return the locks a feeder run holds on its transformation.

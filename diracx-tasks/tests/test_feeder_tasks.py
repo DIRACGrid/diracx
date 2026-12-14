@@ -127,6 +127,25 @@ def test_feed_locks_the_feeder_and_shares_the_status():
     ]
 
 
+@pytest.mark.parametrize(
+    "spelling",
+    [str.upper, lambda s: s.replace("-", ""), lambda s: "{" + s + "}"],
+)
+def test_feed_locks_one_spelling_of_the_transformation_id(spelling):
+    canonical = str(uuid7())
+    task = FeedTransformationTask(transformation_id=spelling(canonical))
+    assert task.transformation_id == canonical
+    assert [lock.redis_key for lock in task.execution_locks] == [
+        lock.redis_key
+        for lock in FeedTransformationTask(transformation_id=canonical).execution_locks
+    ]
+
+
+def test_feed_rejects_an_id_that_is_not_a_uuid():
+    with pytest.raises(ValueError):
+        FeedTransformationTask(transformation_id="not-a-uuid")
+
+
 async def test_feed_runs_the_feeder_until_exhausted(
     transformation_db: TransformationDB,
 ):
