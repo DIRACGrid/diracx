@@ -218,8 +218,7 @@ async def pack_transformation(
                 raise TypeError(f"Packer yielded {proposal!r}, not a proposal")
 
     async def write(batch: _Batch) -> None:
-        for requirements_id, requirements in batch.requirements.items():
-            await transformation_db.insert_requirements(requirements_id, requirements)
+        await transformation_db.insert_requirements(batch.requirements)
         stored_requirements.update(batch.requirements)
         await transformation_db.insert_compute_parcels(
             transformation_id, process_id, batch.parcels

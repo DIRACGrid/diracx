@@ -15,6 +15,7 @@ __all__ = [
     "execute_in_chunks",
     "fetch_in_chunks",
     "hash",
+    "insert_new_in_chunks",
     "str32",
     "str64",
     "str128",
@@ -37,7 +38,12 @@ from .base import (
     uuid7_from_datetime,
     uuid7_to_datetime,
 )
-from .chunks import IN_CHUNK_SIZE, execute_in_chunks, fetch_in_chunks
+from .chunks import (
+    IN_CHUNK_SIZE,
+    execute_in_chunks,
+    fetch_in_chunks,
+    insert_new_in_chunks,
+)
 from .functions import hash, substract_date, utcnow, utcnow_us
 from .types import (
     BinaryUUID,

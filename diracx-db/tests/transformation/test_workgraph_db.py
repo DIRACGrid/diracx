@@ -19,7 +19,6 @@ from diracx.db.sql.transformation.db import NewTransformation
 from diracx.db.sql.transformation.schema import (
     ComputeTransformations,
     Ownership,
-    Processes,
     TransformationLog,
     Transformations,
     WorkgraphLog,
@@ -64,14 +63,6 @@ async def count(db: TransformationDB, table) -> int:
     return (await db.conn.execute(select(func.count()).select_from(table))).scalar_one()
 
 
-async def test_insert_processes_is_idempotent(transformation_db):
-    async with transformation_db as db:
-        await db.insert_processes({PROCESS_ID: PROCESS})
-        await db.insert_processes({PROCESS_ID: PROCESS})
-        await db.insert_processes({})
-        assert await count(db, Processes) == 1
-
-
 async def test_insert_workgraph(transformation_db):
     transformation = new_transformation()
     async with transformation_db as db:
@@ -112,7 +103,7 @@ async def test_insert_workgraph_with_requirements(transformation_db):
     requirements_id = hash_json(requirements)
     transformation = new_transformation(requirements_template_id=requirements_id)
     async with transformation_db as db:
-        await db.insert_requirements(requirements_id, requirements)
+        await db.insert_requirements({requirements_id: requirements})
         await insert_workgraph(db, transformation)
     async with transformation_db as db:
         assert await db.get_compute_facet(transformation.transformation_id) == (

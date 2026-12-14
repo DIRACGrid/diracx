@@ -17,16 +17,17 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from diracx.db.sql.utils import execute_in_chunks, fetch_in_chunks
+from diracx.db.sql.utils import execute_in_chunks, fetch_in_chunks, insert_new_in_chunks
 
 metadata = MetaData()
 items = Table(
     "Items",
     metadata,
     Column("ItemID", Integer, primary_key=True),
-    Column("Label", String(32)),
+    Column("Label", String(32), nullable=False),
 )
 
 
@@ -34,10 +35,12 @@ items = Table(
 async def conn():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     statements: list[str] = []
+    executed: list[tuple[str, object]] = []
 
     @event.listens_for(engine.sync_engine, "before_cursor_execute")
     def record(conn, cursor, statement, parameters, context, executemany):
         statements.append(statement)
+        executed.append((statement, parameters))
 
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
@@ -45,7 +48,9 @@ async def conn():
             insert(items), [{"ItemID": i, "Label": f"item{i}"} for i in range(10)]
         )
         statements.clear()
+        executed.clear()
         connection.info["statements"] = statements
+        connection.info["executed"] = executed
         yield connection
     await engine.dispose()
 
@@ -130,3 +135,42 @@ async def test_chunks_sort_mixed_uuid_classes(conn):
 
     await execute_in_chunks(conn, build, values, chunk_size=3)
     assert [v.bytes for chunk in seen for v in chunk] == sorted(v.bytes for v in values)
+
+
+async def labels(conn) -> dict[int, str]:
+    rows = await conn.execute(select(items.c.ItemID, items.c.Label))
+    return dict(rows.all())
+
+
+async def test_insert_new_in_chunks(conn):
+    rows = {12: {"Label": "c"}, 3: {"Label": "changed"}, 11: {"Label": "b"}}
+    rows[10] = {"Label": "a"}
+    await insert_new_in_chunks(conn, items.c.ItemID, rows, chunk_size=2)
+    # An existing row is left as it was
+    assert await labels(conn) == {
+        **{i: f"item{i}" for i in range(10)},
+        10: "a",
+        11: "b",
+        12: "c",
+    }
+    # Sorted, then in chunks of 2: [3, 10] and [11, 12], each read then inserted
+    inserts = [p for s, p in conn.info["executed"] if s.startswith("INSERT")]
+    assert inserts == [(10, "a"), (11, "b", 12, "c")]
+
+
+async def test_insert_new_in_chunks_only_reads_existing_rows(conn):
+    # No INSERT, which on MySQL would lock an existing row until the
+    # transaction ends, so concurrent ones storing it would wait on each other
+    await insert_new_in_chunks(conn, items.c.ItemID, {1: {"Label": "x"}})
+    assert [s.split()[0] for s in conn.info["statements"]] == ["SELECT"]
+
+
+async def test_insert_new_in_chunks_raises_other_errors(conn):
+    # Unlike INSERT IGNORE, which drops the row with a warning
+    with pytest.raises(IntegrityError):
+        await insert_new_in_chunks(conn, items.c.ItemID, {20: {"Label": None}})
+
+
+async def test_insert_new_in_chunks_empty(conn):
+    await insert_new_in_chunks(conn, items.c.ItemID, {})
+    assert conn.info["statements"] == []

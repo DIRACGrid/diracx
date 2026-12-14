@@ -149,8 +149,7 @@ async def submit_workgraph(
     """
     compiled = compile_workgraph(document)
     await transformation_db.insert_processes(compiled.processes)
-    for requirements_id, requirements in compiled.requirements_templates.items():
-        await transformation_db.insert_requirements(requirements_id, requirements)
+    await transformation_db.insert_requirements(compiled.requirements_templates)
     await transformation_db.insert_workgraph(
         workgraph_id=compiled.workgraph_id,
         vo=vo,
