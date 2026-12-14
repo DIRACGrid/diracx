@@ -262,6 +262,28 @@ outputs: []
         pack(tmp_path / "tool.cwl")
 
 
+def test_a_dirac_field_on_an_object_without_an_id_is_refused(tmp_path):
+    """Hints are keyed by their owner's id: one without cannot be placed."""
+    write(
+        tmp_path,
+        "tool.cwl",
+        """
+cwlVersion: v1.2
+class: CommandLineTool
+$namespaces: {dirac: https://diracgrid.org/cwl#}
+hints:
+  SoftwareRequirement:
+    packages:
+      - {package: gauss, "dirac:Mark": {a: 1}}
+baseCommand: [echo]
+inputs: []
+outputs: []
+""",
+    )
+    with pytest.raises(ValueError, match="dirac:Mark is on an object without an id"):
+        pack(tmp_path / "tool.cwl")
+
+
 HINTED_TOOL = """cwlVersion: v1.2
 class: CommandLineTool
 $namespaces: {dirac: https://diracgrid.org/cwl#}
