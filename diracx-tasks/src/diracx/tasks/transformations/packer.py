@@ -65,8 +65,9 @@ _settings = PackerSettings()
 class PackerSweepTask(PeriodicBaseTask):
     """Schedule one packer run per ``Active`` transformation.
 
-    Each run holds a mutex on its transformation, so many transformations
-    are packed in parallel while no two runs for one overlap.
+    Each run holds its transformation's packer mutex, so different
+    transformations, and a transformation's feeder, are worked on in
+    parallel while two packer runs for one never overlap.
     """
 
     priority = Priority.BACKGROUND

@@ -46,10 +46,8 @@ CleanSandboxStoreTask = "diracx.tasks.jobs:CleanSandboxStoreTask"
 [project.entry-points."diracx.tasks.transformations"]
 DummyComputeBackendMonitorTask = "diracx.tasks.transformations:DummyComputeBackendMonitorTask"
 DummyComputeBackendTask = "diracx.tasks.transformations:DummyComputeBackendTask"
-
-[project.entry-points."diracx.tasks.transformation"]
-PackerSweepTask = "diracx.tasks.transformations:PackerSweepTask"
 PackTransformationTask = "diracx.tasks.transformations:PackTransformationTask"
+PackerSweepTask = "diracx.tasks.transformations:PackerSweepTask"
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]

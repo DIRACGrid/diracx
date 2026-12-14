@@ -22,8 +22,8 @@ from diracx.tasks.transformations import packer as packer_module
 
 def test_tasks_are_registered():
     registry = load_task_registry()
-    assert registry["transformation:PackerSweepTask"] is PackerSweepTask
-    assert registry["transformation:PackTransformationTask"] is PackTransformationTask
+    assert registry["transformations:PackerSweepTask"] is PackerSweepTask
+    assert registry["transformations:PackTransformationTask"] is PackTransformationTask
 
 
 def test_task_metadata():
