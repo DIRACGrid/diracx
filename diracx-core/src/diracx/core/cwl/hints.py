@@ -33,7 +33,9 @@ def dirac_items(document: Any) -> list[str]:
 
     Returns:
         One ``<owner>: dirac:<Name>`` per hint or field, the owner being the
-        id of the object holding it, or ``the document`` for one without.
+        id of the object holding it, as the hints submitted beside the
+        document key it: ``<step id>/run`` for an inline run without an id,
+        and ``the document`` for an object with no id at all.
     """
     found = []
     for owner, value in _objects(document, "the document"):
@@ -48,7 +50,8 @@ def dirac_items(document: Any) -> list[str]:
         for name in [*classes, *keys]:
             if isinstance(name, str) and name.startswith(DIRAC_NAMESPACE):
                 found.append(f"{owner}: dirac:{name.removeprefix(DIRAC_NAMESPACE)}")
-    return found
+    # A hint in map form is also a key of the map below its object
+    return list(dict.fromkeys(found))
 
 
 def _objects(value: Any, owner: str) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -56,8 +59,9 @@ def _objects(value: Any, owner: str) -> Iterator[tuple[str, dict[str, Any]]]:
     if isinstance(value, dict):
         owner = str(value.get("id", owner))
         yield owner, value
-        for item in value.values():
-            yield from _objects(item, owner)
+        for key, item in value.items():
+            # cwltool gives an inline run no id, but scopes it under <step id>/run
+            yield from _objects(item, f"{owner}/run" if key == "run" else owner)
     elif isinstance(value, list):
         for item in value:
             yield from _objects(item, owner)

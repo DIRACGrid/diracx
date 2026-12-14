@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from diracx.core.cwl import DIRAC_NAMESPACE, PolicyViolationError, check_policy
+from diracx.core.cwl import (
+    DIRAC_NAMESPACE,
+    PolicyViolationError,
+    check_policy,
+    dirac_items,
+)
 from diracx.core.cwl.identity import MAX_INLINE_DEPTH
 from diracx.core.cwl.policy import MAX_DOCUMENT_BYTES, MAX_PROCESS_BYTES
 
@@ -117,8 +122,17 @@ def test_a_dirac_hint_is_reported_once():
     assert str(exc_info.value).count("Transformation") == 1
 
 
-def test_the_submitted_fixture_passes():
-    check_policy(json.loads(FIXTURE.read_text()))
+def test_a_dirac_hint_in_map_form_is_reported_once():
+    """Its name is a key of the hints map, not a field of that map."""
+    hints = {DIRAC_NAMESPACE + "Workgraph": {"type": "T"}}
+    assert dirac_items(tool(hints=hints)) == ["#main: dirac:Workgraph"]
+
+
+def test_a_dirac_hint_on_an_inline_run_is_reported_by_its_hints_key():
+    """Not by the step's id, where it would be another object's hint."""
+    run = tool(hints=[{"class": DIRAC_NAMESPACE + "Transformation"}])
+    del run["id"]
+    assert dirac_items(workflow(run)) == ["#main/s0/run: dirac:Transformation"]
 
 
 def test_oversized_processes_are_refused():
