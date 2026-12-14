@@ -111,6 +111,29 @@ async def test_sweep_schedules_one_task_per_active_transformation(monkeypatch):
     ]
 
 
+async def test_sweep_ends_its_transaction_before_scheduling(monkeypatch):
+    """The sweep must not hold a transaction open while it talks to Redis."""
+    hints = get_type_hints(PackerSweepTask.execute, include_extras=True)
+    markers = get_args(hints["transformation_db"])[1:]
+    assert any(isinstance(m, NoTransaction) for m in markers)
+
+    transformation_db = AsyncMock()
+    transformation_db.list_transformation_ids.return_value = [uuid7(), uuid7()]
+    transactions_ended = []
+
+    async def fake_schedule(self, **kwargs):
+        transactions_ended.append(transformation_db.__aexit__.await_count)
+        return "task-id"
+
+    monkeypatch.setattr(PackTransformationTask, "schedule", fake_schedule)
+
+    await PackerSweepTask().execute(transformation_db)
+
+    transformation_db.__aenter__.assert_awaited_once()
+    # The transaction had already ended when each run was scheduled
+    assert transactions_ended == [1, 1]
+
+
 async def test_pack_task_delegates_to_logic(monkeypatch):
     pack_transformation = AsyncMock(
         return_value=PackingSummary(parcels_created=1, inputs_assigned=2)

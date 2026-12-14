@@ -102,18 +102,25 @@ class PackerSweepTask(PeriodicBaseTask):
     _enabled = _settings.enabled
     default_schedule = IntervalSeconds(_settings.interval_seconds)
 
-    async def execute(self, transformation_db: TransformationDB) -> int:
+    async def execute(
+        self,
+        # Only the listing needs the database: its transaction ends before
+        # the runs are scheduled, so it is not held open while they are
+        transformation_db: Annotated[TransformationDB, NoTransaction()],
+    ) -> int:
         """Schedule a packer run for each packable transformation.
 
         Args:
-            transformation_db: Transformation database.
+            transformation_db: Transformation database, whose transaction is
+                managed here.
 
         Returns:
             The number of packer runs scheduled.
         """
-        transformation_ids = await list_packable_transformation_ids(
-            transformation_db=transformation_db
-        )
+        async with transformation_db:
+            transformation_ids = await list_packable_transformation_ids(
+                transformation_db=transformation_db
+            )
         for transformation_id in transformation_ids:
             await PackTransformationTask(
                 transformation_id=str(transformation_id)
