@@ -46,6 +46,18 @@ def test_task_result_from_exception():
     assert result.error["type"] == "ValueError"
     assert "something went wrong" in result.error["message"]
     assert "traceback" in result.error
+    assert isinstance(result.exception, ValueError)
+    assert str(result.exception) == "something went wrong"
+
+
+def test_task_result_does_not_serialise_the_exception():
+    result = TaskResult.from_exception(exc=ValueError("boom"), execution_time=0.0)
+
+    dumped = result.model_dump()
+    assert "exception" not in dumped
+    assert "_exception" not in dumped
+    # A result read back from storage has the error, but not the exception
+    assert TaskResult.model_validate(dumped).exception is None
 
 
 def test_task_result_raise_for_error():

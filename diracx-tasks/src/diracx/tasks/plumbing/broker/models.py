@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Generic, TypeVar
 
 import msgpack
 from opentelemetry import metrics, propagate, trace
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from ..exceptions import SendTaskError
 
@@ -78,6 +78,14 @@ class TaskResult(BaseModel, Generic[_ReturnType]):
     error: dict[str, str] | None = None
     labels: dict[str, Any] = Field(default_factory=dict)
 
+    # Not a field, so never serialised: only the process that ran the task has it
+    _exception: BaseException | None = PrivateAttr(default=None)
+
+    @property
+    def exception(self) -> BaseException | None:
+        """The exception the task raised, if it was raised in this process."""
+        return self._exception
+
     @classmethod
     def from_exception(
         cls,
@@ -94,9 +102,9 @@ class TaskResult(BaseModel, Generic[_ReturnType]):
 
         Returns:
             A result with ``is_err`` set and the error type, message and
-            traceback recorded.
+            traceback recorded. The exception itself is kept as ``exception``.
         """
-        return TaskResult[None](
+        result = TaskResult[None](
             is_err=True,
             return_value=None,
             execution_time=execution_time,
@@ -109,6 +117,8 @@ class TaskResult(BaseModel, Generic[_ReturnType]):
             },
             labels=labels or {},
         )
+        result._exception = exc
+        return result
 
     @classmethod
     def from_value(

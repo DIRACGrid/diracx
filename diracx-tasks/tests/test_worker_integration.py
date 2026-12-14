@@ -104,6 +104,44 @@ async def test_worker_schedules_retry_on_failure(
     assert call_args[0][0] == "diracx:tasks:delayed"
 
 
+async def test_worker_gives_the_retry_policy_the_raised_exception(
+    broker, task_class_registry, wrapped_registry
+):
+    """The retry policy sees the exception the task raised, not a generic one."""
+    worker = Worker(
+        broker=broker,
+        task_registry=wrapped_registry,
+        task_class_registry=task_class_registry,
+    )
+
+    task_msg = TaskMessage(
+        task_id="t2b",
+        task_name="test:PermanentErrorTask",
+        labels={"priority": "normal", "size": "small", "_retry_attempt": 0},
+        task_args=[],
+        task_kwargs={},
+    )
+
+    mock_redis = AsyncMock()
+    mock_redis.__aenter__ = AsyncMock(return_value=mock_redis)
+    mock_redis.__aexit__ = AsyncMock(return_value=False)
+    mock_redis.zadd = AsyncMock()
+
+    with patch.object(worker, "_get_redis", return_value=mock_redis):
+        result = await worker.run_task(
+            wrapped_registry["test:PermanentErrorTask"], task_msg
+        )
+
+    assert result.is_err
+    assert isinstance(result.exception, ValueError)
+
+    # The policy declines a ValueError: no retry is scheduled
+    with patch.object(worker, "_get_redis", return_value=mock_redis):
+        await worker._handle_failure(task_msg, result)
+
+    mock_redis.zadd.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Dead letter queue flow
 # ---------------------------------------------------------------------------

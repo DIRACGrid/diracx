@@ -516,8 +516,12 @@ class Worker:
         error_type = error_info.get("type", "Exception")
         error_msg = error_info.get("message", "")
 
-        # Reconstruct exception for the retry policy
-        exc = Exception(f"[{error_type}] {error_msg}")
+        # The task ran in this process, so the retry policy is given the
+        # exception it raised, which it can check with isinstance; a result
+        # without one (e.g. a cancelled task) gets a generic exception instead
+        exc = result.exception
+        if not isinstance(exc, Exception):
+            exc = Exception(f"[{error_type}] {error_msg}")
 
         retry_at = task_cls.retry_policy.schedule_retry(attempt + 1, exc)
 
