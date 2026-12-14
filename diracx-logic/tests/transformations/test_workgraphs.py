@@ -140,6 +140,24 @@ def test_single_process_document():
     assert compiled.stripped_spec["steps"][0]["run"] == format_reference(t.process_id)
 
 
+def _without_hash(value: Any) -> Any:
+    """Return ``value`` with the leading ``#`` of every id and reference removed."""
+    if isinstance(value, dict):
+        return {_without_hash(k): _without_hash(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_without_hash(v) for v in value]
+    if isinstance(value, str) and value.startswith("#"):
+        return value[1:]
+    return value
+
+
+def test_hints_are_matched_to_ids_written_without_hash():
+    """A hand-written document need not start its ids with ``#``."""
+    document, hints = load("parameters-only")
+    compiled = compile_workgraph(_without_hash(document), _without_hash(hints))
+    assert compiled.transformation.packer == "FixedSize"
+
+
 def test_identifiers_are_minted_per_compilation():
     first = compile_workgraph(*load("simulation"))
     second = compile_workgraph(*load("simulation"))

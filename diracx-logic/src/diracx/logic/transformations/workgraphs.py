@@ -245,6 +245,17 @@ def _owners(document: Mapping[str, Any]) -> set[str]:
     return owners
 
 
+def _owner(raw: str, body: Mapping[str, Any]) -> str:
+    """Return the owner id of a hint on an entry from :func:`_entries`.
+
+    That is the id as the document writes it, as :func:`_owners` collects it,
+    with or without its ``#``; an entry of the mapping form has none, so it is
+    ``#`` and its key.
+    """
+    written = body.get("id")
+    return written if isinstance(written, str) else f"#{raw}"
+
+
 def _entries(
     value: Any, where: str, shorthand: str, errors: list[str]
 ) -> list[tuple[str, dict[str, Any]]]:
@@ -369,8 +380,8 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     # Every hint is on an object of the document, and one this deliverable reads
     main_owner = str(main.get("id", MAIN_ENTRY))
     supported = {(main_owner, "Workgraph")}
-    supported |= {(f"#{raw}", "Feeder") for raw, _ in inputs}
-    supported |= {(f"#{raw}", "Transformation") for raw, _ in steps}
+    supported |= {(_owner(raw, body), "Feeder") for raw, body in inputs}
+    supported |= {(_owner(raw, body), "Transformation") for raw, body in steps}
     owners = _owners(document) | {main_owner}
     for owner, named in hints.items():
         for hint_name in named:
@@ -394,10 +405,10 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
 
     # Workflow inputs, with the feeder of those that carry one
     feeders: dict[str, FeederHint | None] = {}
-    for raw_name, _ in inputs:
+    for raw_name, body in inputs:
         name = _local(raw_name, main_id)
         feeders[name] = None
-        input_hints = hints.get(f"#{raw_name}", {})
+        input_hints = hints.get(_owner(raw_name, body), {})
         if "Feeder" in input_hints:
             feeders[name] = _validate(
                 FeederHint,
@@ -415,7 +426,7 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     name = _local(raw_name, main_id)
     where = f"steps.{name}"
 
-    step_hints = hints.get(f"#{raw_name}", {})
+    step_hints = hints.get(_owner(raw_name, step), {})
     hint: TransformationHint | None = None
     if "Transformation" in step_hints:
         hint = _validate(
