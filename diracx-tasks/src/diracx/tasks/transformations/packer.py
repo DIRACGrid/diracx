@@ -210,7 +210,7 @@ class PackTransformationTask(BaseTask):
             )
         except TransformationNotFoundError:
             logger.info(
-                "Transformation %s was removed, skipping", self.transformation_id
+                "Transformation %s no longer exists, skipping", self.transformation_id
             )
             summary = PackingSummary(skipped=True)
         return summary.model_dump()
