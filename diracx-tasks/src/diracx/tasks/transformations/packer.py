@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from datetime import datetime
 from typing import Annotated, Any
 
 from pydantic import PositiveInt
 from uuid_utils import UUID
 
-from diracx.core.exceptions import TransformationNotFoundError
+from diracx.core.exceptions import ConfigurationError, TransformationNotFoundError
 from diracx.core.models.transformation import PackingSummary
 from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
@@ -59,6 +60,32 @@ class PackerSettings(ServiceSettingsBase):
 
 
 _settings = PackerSettings()
+
+
+class PackerRetryPolicy(ExponentialBackoff):
+    """Retry a packer run, unless retrying cannot change its outcome.
+
+    A missing or broken plugin, invalid arguments, an unsupported
+    transformation or parcel kind, and a packer yielding something other
+    than a valid proposal fail the same way on every attempt: they need an
+    operator, not a retry. Anything else, such as an input that changed
+    status under the run, is retried with exponential backoff.
+    """
+
+    def schedule_retry(self, attempt: int, exception: Exception) -> datetime | None:
+        """Schedule a retry with exponential backoff, or none for a permanent error.
+
+        Args:
+            attempt: The current retry attempt number (starting from 1).
+            exception: The exception that made the run fail.
+
+        Returns:
+            The time of the next retry, or None if the run is not retried.
+        """
+        permanent = (ConfigurationError, NotImplementedError, TypeError, ValueError)
+        if isinstance(exception, permanent):
+            return None
+        return super().schedule_retry(attempt, exception)
 
 
 @dataclasses.dataclass
@@ -108,7 +135,7 @@ class PackTransformationTask(BaseTask):
 
     priority = Priority.NORMAL
     size = Size.MEDIUM
-    retry_policy = ExponentialBackoff(base_delay_seconds=30, max_retries=3)
+    retry_policy = PackerRetryPolicy(base_delay_seconds=30, max_retries=3)
 
     # Kept as a string: task arguments are serialised with msgpack, which
     # does not know UUIDs

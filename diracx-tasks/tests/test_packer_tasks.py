@@ -9,7 +9,11 @@ import pytest
 from pydantic import ValidationError
 from uuid_utils import UUID, uuid7
 
-from diracx.core.exceptions import TransformationNotFoundError
+from diracx.core.exceptions import (
+    ConfigurationError,
+    InputStatusConflictError,
+    TransformationNotFoundError,
+)
 from diracx.core.models.transformation import PackingSummary, TransformationStatus
 from diracx.tasks.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
@@ -127,6 +131,24 @@ async def test_pack_task_delegates_to_logic(monkeypatch):
         flush=True,
         max_inputs=packer_module._settings.max_inputs_per_invocation,
     )
+
+
+@pytest.mark.parametrize(
+    "exception",
+    [
+        ConfigurationError("no such packer"),
+        NotImplementedError("data transformations"),
+        TypeError("not a proposal"),
+        ValueError("input not offered"),
+    ],
+)
+def test_permanent_errors_are_not_retried(exception):
+    assert PackTransformationTask.retry_policy.schedule_retry(1, exception) is None
+
+
+def test_conflicts_are_retried():
+    exception = InputStatusConflictError(uuid7())
+    assert PackTransformationTask.retry_policy.schedule_retry(1, exception) is not None
 
 
 def test_pack_task_leaves_transactions_to_the_packer():
