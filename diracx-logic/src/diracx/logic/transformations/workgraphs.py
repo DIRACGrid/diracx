@@ -245,15 +245,17 @@ def _owners(document: Mapping[str, Any]) -> set[str]:
     return owners
 
 
-def _owner(raw: str, body: Mapping[str, Any]) -> str:
-    """Return the owner id of a hint on an entry from :func:`_entries`.
+def _owner(raw: str, body: Mapping[str, Any], scope: str) -> str:
+    """Return the owner id of a hint on an entry of ``scope`` from :func:`_entries`.
 
-    That is the id as the document writes it, as :func:`_owners` collects it,
-    with or without its ``#``; an entry of the mapping form has none, so it is
-    ``#`` and its key.
+    That is the id as the document writes it, with or without its ``#``. An
+    entry of the mapping form has none: it has the id CWL gives it, its key
+    resolved against ``scope`` (``echo`` in ``main`` is ``#main/echo``).
     """
     written = body.get("id")
-    return written if isinstance(written, str) else f"#{raw}"
+    if isinstance(written, str):
+        return written
+    return f"#{raw}" if raw.startswith(f"{scope}/") else f"#{scope}/{raw}"
 
 
 def _entries(
@@ -380,9 +382,10 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     # Every hint is on an object of the document, and one this deliverable reads
     main_owner = str(main.get("id", MAIN_ENTRY))
     supported = {(main_owner, "Workgraph")}
-    supported |= {(_owner(raw, body), "Feeder") for raw, body in inputs}
-    supported |= {(_owner(raw, body), "Transformation") for raw, body in steps}
-    owners = _owners(document) | {main_owner}
+    supported |= {(_owner(raw, body, main_id), "Feeder") for raw, body in inputs}
+    supported |= {(_owner(raw, body, main_id), "Transformation") for raw, body in steps}
+    # A mapping-form entry writes no id, but has one
+    owners = _owners(document) | {owner for owner, _ in supported}
     for owner, named in hints.items():
         for hint_name in named:
             if owner not in owners:
@@ -408,7 +411,7 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     for raw_name, body in inputs:
         name = _local(raw_name, main_id)
         feeders[name] = None
-        input_hints = hints.get(_owner(raw_name, body), {})
+        input_hints = hints.get(_owner(raw_name, body, main_id), {})
         if "Feeder" in input_hints:
             feeders[name] = _validate(
                 FeederHint,
@@ -426,7 +429,7 @@ def compile_workgraph(document: Any, hints: Any) -> CompiledWorkgraph:
     name = _local(raw_name, main_id)
     where = f"steps.{name}"
 
-    step_hints = hints.get(_owner(raw_name, step), {})
+    step_hints = hints.get(_owner(raw_name, step, main_id), {})
     hint: TransformationHint | None = None
     if "Transformation" in step_hints:
         hint = _validate(

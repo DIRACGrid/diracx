@@ -32,7 +32,7 @@ from diracx.logic.transformations import (
     start_workgraph,
     submit_workgraph,
 )
-from diracx.logic.transformations.workgraphs import WORKGRAPH_HINT
+from diracx.logic.transformations.workgraphs import WORKGRAPH_HINT, _local
 
 # What the CLI submits for diracx-cli's fixtures/workgraphs, which its tests
 # keep in step: the packed document, and the dirac: hints beside it
@@ -156,6 +156,29 @@ def test_hints_are_matched_to_ids_written_without_hash():
     document, hints = load("parameters-only")
     compiled = compile_workgraph(_without_hash(document), _without_hash(hints))
     assert compiled.transformation.packer == "FixedSize"
+
+
+def _to_map_form(entries: list[dict[str, Any]], key: str) -> dict[str, Any]:
+    return {
+        _local(entry["id"], "main") if key == "name" else entry["id"]: {
+            k: v for k, v in entry.items() if k != "id"
+        }
+        for entry in entries
+    }
+
+
+@pytest.mark.parametrize("key", ["name", "id"])
+def test_hints_are_matched_to_entries_in_map_form(key):
+    """An entry keyed by its name, or its full id, has the id CWL gives it."""
+    document, hints = load("parameters-only")
+    document["inputs"] = _to_map_form(document["inputs"], key)
+    document["steps"] = _to_map_form(document["steps"], key)
+    hints["#main/message"] = {
+        "Feeder": {"name": "Seeds", "args": {"target_events": 10, "events_per_seed": 1}}
+    }
+    compiled = compile_workgraph(document, hints)
+    assert compiled.transformation.packer == "FixedSize"
+    assert compiled.transformation.feeder == "Seeds"
 
 
 def test_identifiers_are_minted_per_compilation():
