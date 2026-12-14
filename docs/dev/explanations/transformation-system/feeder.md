@@ -42,7 +42,7 @@ The sweep does no feeding itself. One task per transformation, as DX-ADR-006 ask
 
 `FeedTransformationTask` takes the ID of one transformation, as a string since task arguments are serialised with msgpack. Once it holds its [locks](#locks), it calls `feed_transformation()` from `diracx.logic.transformations` and returns its result. `feed_transformation()`:
 
-1. Reads the transformation again, in a short transaction of its own. Between the sweep and the run the transformation may have left `Active`, or had its feeder unset or disabled; the run then logs why and returns `False` without loading anything. A transformation that does not exist raises `TransformationNotFoundError`.
+1. Reads the transformation again, in a short transaction of its own. Between the sweep and the run the transformation may have left `Active`, or had its feeder unset or disabled; the run then logs why and returns `False` without loading anything. A transformation that does not exist raises `TransformationNotFoundError`, which the task catches: it logs that the transformation no longer exists and returns `False`, a skip rather than a failure.
 2. Loads the plugin named in `Feeder` with `load_plugin()`, from the `diracx.transformation.feeders` entry-point group, which also checks its signature against the `Feeder` Protocol. Loads are cached, so this happens once per worker process.
 3. Validates `FeederArgs` against the plugin's arguments model with `validate_plugin_args()`.
 4. Calls the plugin with the validated arguments, the stored bookmark (`{}` if there is none) and `scouting=False`.
@@ -82,7 +82,6 @@ A run that finds a lock held is put back by the worker and tried again 5 seconds
 
 `FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`, from 30 seconds, `max_retries=3`), except for errors that would fail the same way on every attempt and need an operator instead:
 
-- `TransformationNotFoundError`: no transformation has the ID the run was given;
 - `ConfigurationError`: no feeder is registered under the name, it cannot be loaded, it does not match the contract, or its arguments do not validate against its model;
 - `InvalidFeederStateError`: the feeder cannot read the stored bookmark;
 - `TypeError`: the feeder yields something other than a proposal.
