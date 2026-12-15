@@ -38,7 +38,12 @@ def dirac_items(document: Any) -> list[str]:
         and ``the document`` for an object with no id at all.
     """
     found = []
+    # The keys of hints and requirements in map form are classes, not fields
+    class_maps: set[int] = set()
     for owner, value in _objects(document, "the document"):
+        for field in ("hints", "requirements"):
+            if isinstance(value.get(field), dict):
+                class_maps.add(id(value[field]))
         hints = value.get("hints")
         if isinstance(hints, list):
             classes = [h.get("class") for h in hints if isinstance(h, dict)]
@@ -46,12 +51,14 @@ def dirac_items(document: Any) -> list[str]:
             classes = list(hints)
         else:
             classes = []
-        keys = [k for k in value if k != "$namespaces"]
+        if id(value) in class_maps:
+            keys = []
+        else:
+            keys = [k for k in value if k != "$namespaces"]
         for name in [*classes, *keys]:
             if isinstance(name, str) and name.startswith(DIRAC_NAMESPACE):
                 found.append(f"{owner}: dirac:{name.removeprefix(DIRAC_NAMESPACE)}")
-    # A hint in map form is also a key of the map below its object
-    return list(dict.fromkeys(found))
+    return found
 
 
 def _objects(value: Any, owner: str) -> Iterator[tuple[str, dict[str, Any]]]:

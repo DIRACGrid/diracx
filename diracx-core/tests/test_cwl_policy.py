@@ -115,6 +115,22 @@ def test_dirac_requirements_are_refused():
         check_policy(tool(requirements=[{"class": cls}]))
 
 
+@pytest.mark.parametrize(
+    "requirements",
+    [
+        [{"class": DIRAC_NAMESPACE + "Transformation"}],
+        {DIRAC_NAMESPACE + "Transformation": {}},
+    ],
+    ids=["list", "map"],
+)
+def test_a_dirac_requirement_is_refused_as_unsupported_only(requirements):
+    """It is not a hint to move beside the document, in either form."""
+    with pytest.raises(PolicyViolationError) as exc_info:
+        check_policy(tool(requirements=requirements))
+    assert "submitted in hints" not in str(exc_info.value)
+    assert "requires https://diracgrid.org/cwl#Transformation" in str(exc_info.value)
+
+
 def test_a_dirac_hint_is_reported_once():
     hint = {"class": DIRAC_NAMESPACE + "Transformation"}
     with pytest.raises(PolicyViolationError) as exc_info:
