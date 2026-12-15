@@ -31,8 +31,11 @@ Security = "https://github.com/DIRACGrid/diracx/security/policy"
 [project.entry-points."diracx.transformation.packers"]
 Trivial = "gubbins.logic.transformations.packers:trivial_packer"
 
+[project.entry-points."diracx.transformation.feeders"]
+Static = "gubbins.logic.transformations.feeders:static_feeder"
+
 [project.optional-dependencies]
-testing = []
+testing = ["diracx-testing"]
 types = [
     "types-cachetools",
     "types-python-dateutil",
