@@ -76,9 +76,9 @@ class PolicyViolationError(ValueError):
 def check_policy(document: dict[str, Any]) -> None:
     """Check every process of a packed document against the submission rules.
 
-    This is the second check on a submission, after it has been found to be
-    self-contained. The schema is only validated afterwards, so the document
-    may not be valid CWL yet.
+    A submission is checked against the policy once it has been found to be
+    valid, self-contained CWL. The policy does not rely on the validation,
+    so it also refuses, rather than fails on, what it cannot read.
 
     Args:
         document: A packed CWL document that passes
@@ -89,19 +89,8 @@ def check_policy(document: dict[str, Any]) -> None:
         PolicyViolationError: Listing every violation found, each naming the
             ``$graph`` entry (or the step running an inline body) it is in.
     """
+    check_document_size(document)
     problems = []
-    try:
-        size = len(canonical_json_bytes(document))
-    except RecursionError:
-        # Whatever is nested, nothing below could walk it either
-        raise PolicyViolationError(
-            "the document is nested too deeply to be read"
-        ) from None
-    if size > MAX_DOCUMENT_BYTES:
-        problems.append(
-            f"the document is {size} bytes, more than {MAX_DOCUMENT_BYTES}; "
-            "move large content into a sandbox or File input"
-        )
     for entry_id, entry in _graph(document).items():
         size = len(canonical_json_bytes(entry))
         if size > MAX_PROCESS_BYTES:
@@ -112,6 +101,33 @@ def check_policy(document: dict[str, Any]) -> None:
         problems.extend(_problems(entry_id, entry))
     if problems:
         raise PolicyViolationError("; ".join(problems))
+
+
+def check_document_size(document: Any) -> None:
+    """Refuse a document larger than :data:`MAX_DOCUMENT_BYTES`.
+
+    It reads any JSON value, so it can run before validation, which takes
+    seconds for a large document: the limit then bounds that work too.
+
+    Args:
+        document: A submitted document, valid CWL or not.
+
+    Raises:
+        PolicyViolationError: If its canonical form is too large, or it is
+            nested too deeply to be read.
+    """
+    try:
+        size = len(canonical_json_bytes(document))
+    except RecursionError:
+        # Whatever is nested, nothing below could walk it either
+        raise PolicyViolationError(
+            "the document is nested too deeply to be read"
+        ) from None
+    if size > MAX_DOCUMENT_BYTES:
+        raise PolicyViolationError(
+            f"the document is {size} bytes, more than {MAX_DOCUMENT_BYTES}; "
+            "move large content into a sandbox or File input"
+        )
 
 
 def _problems(name: str, process: dict[str, Any], depth: int = 0) -> Iterator[str]:
@@ -186,8 +202,8 @@ def _steps(process: dict[str, Any]) -> list[dict[str, Any]] | None:
 def _classes(value: Any) -> list[tuple[str, dict]] | None:
     """Requirements or hints with their class, from list or map form.
 
-    ``None`` if they are neither: the schema is only validated after the
-    policy, so the document may not be valid CWL yet.
+    ``None`` if they are neither, which the policy does not assume the
+    schema validation has ruled out.
     """
     if value is None:
         return []
