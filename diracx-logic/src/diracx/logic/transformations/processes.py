@@ -9,13 +9,13 @@ a document a stock CWL runner executes.
 
 :func:`check_submission` checks a submitted document: it is validated
 (cwl-utils) before anything else reads it, so the checks after it only ever
-see CWL. Workgraph submission runs it on the whole document. See
+see CWL. The caller runs it once on the whole document, then stores each
+entry it needs with :func:`store_process`. See
 ``docs/dev/explanations/cwl-process-store.md``.
 """
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, NamedTuple
 
 from diracx.core.cwl import (
@@ -74,11 +74,15 @@ def check_submission(document: Any) -> None:
 async def store_process(
     db: TransformationDB, document: dict[str, Any], entry_id: str
 ) -> bytes:
-    """Check one entry of a submitted document and store what it runs.
+    """Store what one entry of a checked document runs.
+
+    The document must have passed :func:`check_submission`, which the caller
+    runs once for every entry it stores. A process already stored is left as
+    it is, found by its key alone.
 
     Args:
         db: Transformation database, inside a transaction.
-        document: The packed CWL document the client submitted.
+        document: A packed CWL document that passed :func:`check_submission`.
         entry_id: The entry a transformation runs, e.g. a workgraph step's
             ``run``.
 
@@ -86,19 +90,10 @@ async def store_process(
         The identity of the entry.
 
     Raises:
-        diracx.logic.transformations.validation.InvalidProcessError: If cwl-utils
-            rejects the document.
-        diracx.core.cwl.NotSelfContainedError: If the document needs
-            anything from outside itself.
-        diracx.core.cwl.PolicyViolationError: If it uses something DiracX does
-            not support.
         KeyError: If the document has no such entry.
         ValueError: If it is not a CWL v1.2 document.
     """
-    await asyncio.to_thread(check_submission, document)
     process_id = entry_identity(document, entry_id)
-    if await db.get_processes([process_id]):
-        return process_id
     await db.insert_processes({process_id: subgraph(document, entry_id)})
     return process_id
 

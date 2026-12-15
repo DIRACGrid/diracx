@@ -33,10 +33,9 @@ and a recursive query at dispatch.
 
 ## Storing a process
 
-`diracx.logic.transformations.processes.store_process(db, document, entry_id)`
-takes the packed document the client submitted and one of its entries. Steps
-1 to 3 are `check_submission(document)`, which workgraph submission
-(`compile_workgraph`) also runs, once, on the whole document:
+A submitted document is checked once, whole, by
+`diracx.logic.transformations.processes.check_submission(document)`; workgraph
+submission (`compile_workgraph`) runs it before reading anything else:
 
 1. **Validate** (`validate_packed`): cwl-utils loads every entry of the
     document against the CWL v1.2 schema, from the document already parsed
@@ -44,21 +43,25 @@ takes the packed document the client submitted and one of its entries. Steps
     or URL is refused. This comes first, so that the checks after it only
     ever read CWL; only the 1 MiB document size limit
     (`check_document_size`), which reads any JSON, runs before it, so that
-    the limit also bounds the work validation does. How step inputs are wired is not checked yet: cwl-utils'
-    static checker will do that once a release includes
-    common-workflow-language/cwl-utils#480.
+    the limit also bounds the work validation does. How step inputs are
+    wired is not checked yet: cwl-utils' static checker will do that once a
+    release includes common-workflow-language/cwl-utils#480.
 2. **Self-contained** (`check_self_contained`): nothing in the document may
     need fetching, whether by the services or by a runner.
 3. **Policy** (`check_policy`): only requirements and hints every backend can
     honour, no image built or fetched on the worker node, no abstract
     `Operation`, at most 256 kB per entry and 1 MiB for the document
     ([CWL submission policy](cwl-submission-policy.md)).
-4. **Identity** (`entry_identity`): if the process is already stored,
-    nothing more is done.
-5. **Store** (`insert_processes`): `subgraph(document, entry_id)`, in an
-    insert that skips existing keys, so concurrent submissions of the same
-    process are safe. A row is part of a document already validated, so it
-    is not validated again.
+
+Then `store_process(db, document, entry_id)` stores what one entry runs; the
+caller checks the document first, once for all the entries it stores:
+
+4. **Identity** (`entry_identity`).
+5. **Store** (`insert_processes`): `subgraph(document, entry_id)`, unless a
+    row with that key exists. Whether it does is read from the key alone,
+    without locking it or reading the row back, so concurrent submissions of
+    the same process are safe. A row is part of a document already checked,
+    so it is not checked again.
 
 ## Loading a process
 

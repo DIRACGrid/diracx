@@ -26,6 +26,7 @@ from diracx.db.sql.transformation.schema import Processes
 from diracx.logic.transformations import processes
 from diracx.logic.transformations.processes import (
     StoredProcess,
+    check_submission,
     load_process,
     store_process,
 )
@@ -85,18 +86,44 @@ async def test_resubmitting_stores_nothing_new(
         assert await count_processes(db) == 1
 
 
-async def test_the_document_is_validated_before_anything_reads_it(
-    transformation_db: TransformationDB, packed, monkeypatch
-):
+def test_the_document_is_validated_before_anything_reads_it(packed, monkeypatch):
     def refuse(document):
         raise InvalidProcessError("refused")
 
     monkeypatch.setattr(processes, "validate_packed", refuse)
-    for name in ("check_self_contained", "check_policy", "entry_identity"):
+    for name in ("check_self_contained", "check_policy"):
         monkeypatch.setattr(processes, name, None)
+    with pytest.raises(InvalidProcessError, match="refused"):
+        check_submission(packed)
+
+
+async def test_storing_leaves_checking_to_the_caller(
+    transformation_db: TransformationDB, packed, monkeypatch
+):
+    """A caller storing several entries of a document checks it once."""
+
+    def check(document):
+        raise AssertionError("store_process checked the document")
+
+    monkeypatch.setattr(processes, "check_submission", check)
     async with transformation_db as db:
-        with pytest.raises(InvalidProcessError, match="refused"):
-            await store_process(db, packed, "#merge.cwl")
+        await store_process(db, packed, "#merge.cwl")
+        assert await count_processes(db) == 1
+
+
+async def test_storing_a_stored_process_does_not_read_it_back(
+    transformation_db: TransformationDB, packed, monkeypatch
+):
+    """A row can be a MiB: whether it exists is read from its key alone."""
+    async with transformation_db as db:
+        await store_process(db, packed, "#merge.cwl")
+
+        async def get_processes(process_ids):
+            raise AssertionError("a stored document was read back")
+
+        monkeypatch.setattr(db, "get_processes", get_processes)
+        await store_process(db, packed, "#merge.cwl")
+        assert await count_processes(db) == 1
 
 
 async def test_an_edit_stores_a_new_row_and_keeps_the_old(
@@ -142,14 +169,10 @@ async def test_an_edit_stores_a_new_row_and_keeps_the_old(
         ),
     ],
 )
-async def test_refused_processes_store_nothing(
-    transformation_db: TransformationDB, packed, mutate, error
-):
+def test_refused_documents(packed, mutate, error):
     mutate(packed)
-    async with transformation_db as db:
-        with pytest.raises(error):
-            await store_process(db, packed, "#merge.cwl")
-        assert await count_processes(db) == 0
+    with pytest.raises(error):
+        check_submission(packed)
 
 
 async def test_a_process_packed_as_itself_is_stored(
@@ -196,9 +219,7 @@ async def test_a_stored_row_that_does_not_match_its_identity_is_refused(
             await load_process(db, merge)
 
 
-async def test_an_oversized_document_is_refused_before_it_is_validated(
-    transformation_db: TransformationDB, packed, monkeypatch
-):
+def test_an_oversized_document_is_refused_before_it_is_validated(packed, monkeypatch):
     """Validation takes seconds for a large document; the size limit bounds it."""
 
     def validate(document):
@@ -206,6 +227,5 @@ async def test_an_oversized_document_is_refused_before_it_is_validated(
 
     monkeypatch.setattr(processes, "validate_packed", validate)
     entry(packed, "#merge.cwl")["doc"] = "x" * (1024 * 1024)
-    async with transformation_db as db:
-        with pytest.raises(PolicyViolationError, match="more than 1048576"):
-            await store_process(db, packed, "#merge.cwl")
+    with pytest.raises(PolicyViolationError, match="more than 1048576"):
+        check_submission(packed)
