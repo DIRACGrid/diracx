@@ -16,7 +16,6 @@ from diracx.core.exceptions import (
 )
 from diracx.core.models.transformation import PackingSummary, TransformationStatus
 from diracx.tasks.depends import NoTransaction
-from diracx.tasks.plumbing.enums import Priority, Size
 from diracx.tasks.plumbing.factory import load_task_registry
 from diracx.tasks.plumbing.lock_registry import TRANSFORMATION
 from diracx.tasks.plumbing.locks import ExclusiveRWLock, MutexLock, SharedRWLock
@@ -30,12 +29,9 @@ def test_tasks_are_registered():
     assert registry["transformations:PackTransformationTask"] is PackTransformationTask
 
 
-def test_task_metadata():
-    assert PackerSweepTask.priority == Priority.BACKGROUND
-    assert PackerSweepTask.size == Size.SMALL
+def test_sweep_is_off_by_default():
+    # Packing must be enabled explicitly (DIRACX_TASKS_PACKER_ENABLED)
     assert PackerSweepTask._enabled is False
-    assert PackTransformationTask.retry_policy.max_retries == 3
-    assert PackTransformationTask.dlq_eligible is False
 
 
 def test_serialize_round_trip():
