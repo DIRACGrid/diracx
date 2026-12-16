@@ -13,23 +13,33 @@ In CI the summary is also written as a pull request comment with --comment.
 The comment falls back to listing only the downgrades and major version changes
 when the full table doesn't fit, linking to --details-url for the rest. The
 number of downgraded packages is written to $GITHUB_OUTPUT as ``downgrades``.
+
+A package is listed as explicit if pixi.toml names it, or if one of the local
+packages pixi.toml installs from a path requires it in its pyproject.toml.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 from pixi_diff_to_markdown.diff import generate_output
 from pixi_diff_to_markdown.models import ChangeType, Diff, UpdateSpec
 from pixi_diff_to_markdown.settings import MergeDependencies, Settings
 from rattler import Version
 
+MANIFEST = Path("pixi.toml")
+# The name at the start of a PEP 508 requirement
+REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # Used to find the comment again when updating it
 COMMENT_MARKER = "<!-- pixi-lock-diff -->"
 # GitHub rejects comments longer than 65536 characters, leave room for the header
@@ -62,13 +72,21 @@ def main() -> None:
             after.write_bytes(read_lock(args.head))
         else:
             after = Path("pixi.lock")
-        diff_json = subprocess.run(  # noqa: S603
-            ["pixi-diff", "--manifest-path", "pixi.toml", str(before), str(after)],  # noqa: S607
-            check=True,
-            stdout=subprocess.PIPE,
+        result = subprocess.run(  # noqa: S603
+            ["pixi-diff", "--manifest-path", str(MANIFEST), str(before), str(after)],  # noqa: S607
+            check=False,
+            capture_output=True,
             text=True,
-        ).stdout
-    diff = Diff.model_validate_json(diff_json)
+        )
+    sys.stderr.write(result.stderr)
+    if result.returncode != 0:
+        sys.exit(result.returncode)
+    # pixi-diff only logs this and carries on, listing every package as implicit
+    if "Skipping workspace discovery" in result.stderr:
+        sys.exit("pixi-diff could not read pixi.toml, see the error above")
+    diff_json = json.loads(result.stdout)
+    mark_path_requirements_explicit(diff_json, MANIFEST)
+    diff = Diff.model_validate(diff_json)
     changes = collect_changes(diff)
     table = ""
     if diff.environment.root:
@@ -92,6 +110,77 @@ def main() -> None:
     if github_output := os.environ.get("GITHUB_OUTPUT"):
         with open(github_output, "a") as fh:
             fh.write(f"downgrades={n_downgraded}\n")
+
+
+def mark_path_requirements_explicit(diff: dict[str, Any], manifest_path: Path) -> None:
+    """Mark the direct requirements of the local packages as explicit.
+
+    pixi-diff only counts what pixi.toml names as explicit. Here that is mostly
+    the local packages, installed from a path, so without this every package
+    they require would be listed as implicit.
+    """
+    explicit = path_requirements(manifest_path)
+    for environment, platforms in diff["environment"].items():
+        names = explicit.get(environment, set())
+        for specs in platforms.values():
+            for spec in specs:
+                if normalise(spec["name"]) in names:
+                    spec["explicit"] = True
+
+
+def path_requirements(manifest_path: Path) -> dict[str, set[str]]:
+    """Map each environment to what its path packages require directly."""
+    manifest = tomllib.loads(manifest_path.read_text())
+    # The top level of the manifest is the default feature, keyed as None
+    features = {None: manifest, **manifest.get("feature", {})}
+    by_feature = {
+        name: {
+            requirement
+            for spec in feature.get("pypi-dependencies", {}).values()
+            if isinstance(spec, dict) and "path" in spec
+            for requirement in package_requirements(
+                manifest_path.parent / spec["path"], spec.get("extras", [])
+            )
+        }
+        for name, feature in features.items()
+    }
+
+    environments = {"default": [], **manifest.get("environments", {})}
+    result = {}
+    for environment, definition in environments.items():
+        if isinstance(definition, list):
+            definition = {"features": definition}
+        names: set[str | None] = set(definition.get("features", []))
+        if not definition.get("no-default-feature", False):
+            names.add(None)
+        result[environment] = set().union(
+            *(by_feature.get(name, set()) for name in names)
+        )
+    return result
+
+
+def package_requirements(path: Path, extras: list[str]) -> set[str]:
+    """Return what a local package requires, with the given extras."""
+    project = tomllib.loads((path / "pyproject.toml").read_text())["project"]
+    optional = project.get("optional-dependencies", {})
+    requirements = [
+        *project.get("dependencies", []),
+        *(requirement for extra in extras for requirement in optional.get(extra, [])),
+    ]
+    return {requirement_name(requirement) for requirement in requirements}
+
+
+def requirement_name(requirement: str) -> str:
+    """Return the normalised name of the package a requirement is for."""
+    match = REQUIREMENT_NAME.match(requirement.strip())
+    if match is None:
+        raise ValueError(f"No package name in requirement {requirement!r}")
+    return normalise(match.group())
+
+
+def normalise(name: str) -> str:
+    """Normalise a package name as PEP 503 does."""
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def read_lock(revision: str) -> bytes:

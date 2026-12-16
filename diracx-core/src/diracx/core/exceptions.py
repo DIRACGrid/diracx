@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
 
 __all__ = [
@@ -12,6 +14,7 @@ __all__ = [
     "IAMServerError",
     "InputStatusConflictError",
     "InvalidCredentialsError",
+    "InvalidFeederStateError",
     "InvalidParcelTransitionError",
     "InvalidQueryError",
     "InvalidWorkgraphError",
@@ -21,6 +24,7 @@ __all__ = [
     "PilotAlreadyAssociatedWithJobError",
     "PilotAlreadyExistsError",
     "PilotNotFoundError",
+    "ProcessNotFoundError",
     "SandboxAlreadyAssignedError",
     "SandboxAlreadyInsertedError",
     "SandboxNotFoundError",
@@ -237,6 +241,23 @@ class InputStatusConflictError(DiracError):
         )
 
 
+class InvalidFeederStateError(DiracError):
+    """A stored feeder bookmark that the feeder cannot read (DX-ADR-006).
+
+    Feeders raise it when ``FeederState`` is not in the shape they store.
+
+    Attributes:
+        feeder_state: The bookmark as stored.
+    """
+
+    def __init__(self, feeder_state: Mapping[str, Any], detail: str = ""):
+        self.feeder_state = feeder_state
+        super().__init__(
+            f"Unexpected feeder state {dict(feeder_state)!r}"
+            + (f" ({detail})" if detail else "")
+        )
+
+
 class InvalidParcelTransitionError(DiracError):
     """A parcel status change that the state machine of DX-ADR-005 forbids.
 
@@ -252,6 +273,18 @@ class InvalidParcelTransitionError(DiracError):
             f"Parcels cannot move from {from_status} to {to_status}"
             + (f" ({detail})" if detail else "")
         )
+
+
+class ProcessNotFoundError(DiracError):
+    """Raised when a CWL process is not in the process store (DX-ADR-004).
+
+    Attributes:
+        process_id: Identity of the missing process.
+    """
+
+    def __init__(self, process_id: bytes):
+        self.process_id = process_id
+        super().__init__(f"Process {process_id.hex()} not found")
 
 
 class InvalidWorkgraphError(DiracError):

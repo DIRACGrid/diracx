@@ -224,6 +224,7 @@ nav:
           - New settings: dev/how-to/add-a-setting.md
           - Add a test: dev/how-to/add-a-test.md
           - Test against changes in diracx-charts: dev/how-to/test-changes-in-diracx-charts.md
+          - Use Journalled Counters: dev/how-to/use-journalled-counters.md
         - Extend DiracX:
           - dev/how-to/extend-diracx/index.md
         - Develop legacy DIRAC: dev/how-to/develop-legacy-dirac.md
@@ -256,11 +257,14 @@ nav:
           - Designing functionality: dev/explanations/designing-functionality.md
           - CWL process identity: dev/explanations/cwl-process-identity.md
           - CWL submission policy: dev/explanations/cwl-submission-policy.md
+          - CWL process store: dev/explanations/cwl-process-store.md
           - Tasks:
               - dev/explanations/tasks/index.md
               - Class details: dev/explanations/tasks/class-details.md
               - Broker lifecycle: dev/explanations/tasks/broker-lifecycle.md
               - Dummy compute backend: dev/explanations/tasks/dummy-compute-backend.md
+          - Transformation System:
+              - Packer: dev/explanations/transformation-system/packer.md
       - Frontend:
           - CLI:
               - API: dev/explanations/components/api.md

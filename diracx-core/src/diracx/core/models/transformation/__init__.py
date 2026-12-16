@@ -25,11 +25,13 @@ __all__ = [
     "PackerInput",
     "PackerProposal",
     "PackerSpec",
+    "PackingSummary",
     "ParcelStatus",
     "PluginArgs",
     "SetFeederState",
     "StorageDelta",
     "TransformationHint",
+    "TransformationInput",
     "TransformationKind",
     "TransformationStatus",
     "WorkgraphHint",
@@ -58,6 +60,7 @@ from .feeder import (
     NoMoreFeederInputs,
     SetFeederState,
 )
+from .input import TransformationInput
 from .packer import (
     BadInput,
     ComputeParcel,
@@ -66,6 +69,7 @@ from .packer import (
     Packer,
     PackerInput,
     PackerProposal,
+    PackingSummary,
     StorageDelta,
 )
 from .plugins import INJECTED, PluginArgs

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
+from diracx.core.exceptions import DiracError, InvalidFeederStateError
 from diracx.core.models.transformation import FeederInput, SetFeederState
 
 
@@ -101,3 +102,13 @@ def test_set_feeder_state_requires_a_dict():
 def test_set_feeder_state_rejects_non_finite_numbers(bad):
     with pytest.raises(ValidationError):
         SetFeederState(state={"next_seed": bad})
+
+
+def test_invalid_feeder_state_error():
+    error = InvalidFeederStateError({"next_seed": "2"}, "'next_seed' is not an integer")
+    assert isinstance(error, DiracError)
+    assert error.feeder_state == {"next_seed": "2"}
+    assert error.detail == (
+        "Unexpected feeder state {'next_seed': '2'} ('next_seed' is not an integer)"
+    )
+    assert InvalidFeederStateError({}).detail == "Unexpected feeder state {}"

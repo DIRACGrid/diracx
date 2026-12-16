@@ -67,6 +67,26 @@ class DLQTask(BaseTask):
         raise RuntimeError("Always fails")
 
 
+class RetryUnlessValueError(ExponentialBackoff):
+    """Retry with exponential backoff, except after a ``ValueError``."""
+
+    def schedule_retry(self, attempt: int, exception: Exception):
+        if isinstance(exception, ValueError):
+            return None
+        return super().schedule_retry(attempt, exception)
+
+
+class PermanentErrorTask(BaseTask):
+    """A task that fails with an error its retry policy does not retry."""
+
+    priority = Priority.NORMAL
+    size = Size.SMALL
+    retry_policy = RetryUnlessValueError(base_delay_seconds=1, max_retries=3)
+
+    async def execute(self, **kwargs: Any) -> str:
+        raise ValueError("Fails the same way every time")
+
+
 class LockedTask(BaseTask):
     """A task with a mutex lock."""
 
@@ -122,6 +142,7 @@ def task_class_registry():
         "test:SuccessTask": SuccessTask,
         "test:FailOnceTask": FailOnceTask,
         "test:DLQTask": DLQTask,
+        "test:PermanentErrorTask": PermanentErrorTask,
         "test:LockedTask": LockedTask,
     }
 

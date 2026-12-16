@@ -34,8 +34,8 @@ in.
     belongs in a sandbox or a `File` input. The document limit also bounds
     each stored process, an entry with everything it runs.
 - **Requirements and hints given as a list or map of objects.** The policy
-    runs before the schema is validated, so it refuses what it cannot read
-    rather than fail on it.
+    does not rely on the schema having been validated, so it refuses what it
+    cannot read rather than fail on it.
 - **Steps given as a list or map of objects**, for the same reason.
 - **Inline `run` bodies nested at most 32 deep** below a `$graph` entry.
     `cwltool --pack` makes an entry of every process a step runs, so real

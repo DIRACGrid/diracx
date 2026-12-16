@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import math
 
 import pytest
 from pydantic import ValidationError
 from uuid_utils.compat import uuid7
 
+from diracx.core.models import TransformationInput
 from diracx.core.models.transformation import (
     INPUT_TRANSITIONS,
     PARCEL_TRANSITIONS,
@@ -17,6 +19,7 @@ from diracx.core.models.transformation import (
     CounterEntity,
     DataParcel,
     DelayInput,
+    FeederInput,
     InputStatus,
     PackerInput,
     ParcelStatus,
@@ -83,11 +86,50 @@ def test_packer_proposals_need_inputs():
         DelayInput(input_ids=[], delay_until="2026-01-01T00:00:00Z")
 
 
-def test_packer_input_is_frozen():
+@pytest.mark.parametrize(
+    "instance", [FeederInput(), PackerInput(input_id=uuid7())], ids=["feeder", "packer"]
+)
+def test_transformation_inputs_inherit_frozen_base(instance):
+    assert isinstance(instance, TransformationInput)
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        instance.lfn = "/vo/other"
+
+
+def test_transformation_input_documents_shared_fields():
+    properties = TransformationInput.model_json_schema()["properties"]
+    for field in ("descriptor", "lfn", "lfn_size"):
+        assert properties[field]["description"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"descriptor": {"weight": NaN}}',
+        '{"descriptor": {"weight": Infinity}}',
+        '{"descriptor": {"weights": [-Infinity]}}',
+        '{"descriptor": {"weights": [1e400]}}',
+    ],
+)
+def test_transformation_input_rejects_non_finite_numbers_in_json(payload):
+    with pytest.raises(ValidationError):
+        TransformationInput.model_validate_json(payload)
+
+
+def test_packer_input_allows_unknown_file_size():
     packer_input = PackerInput(input_id=uuid7(), lfn="/vo/file")
     assert packer_input.descriptor == {}
-    with pytest.raises(ValidationError):
-        packer_input.lfn = "/vo/other"  # type: ignore[misc]
+    assert packer_input.lfn_size is None
+
+
+def test_packer_input_json_round_trip():
+    fields = {
+        "input_id": str(uuid7()),
+        "lfn": "/vo/file",
+        "lfn_size": 0,
+        "descriptor": {"selection": [1.5, None]},
+    }
+    instance = PackerInput.model_validate_json(json.dumps(fields))
+    assert json.loads(instance.model_dump_json(exclude_unset=True)) == fields
 
 
 @pytest.mark.parametrize(

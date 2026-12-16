@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from uuid_utils import UUID, uuid7
 
+from diracx.core.cwl import entry_identity, subgraph
 from diracx.core.exceptions import (
     InputStatusConflictError,
     TransformationNotFoundError,
@@ -40,6 +42,7 @@ from diracx.db.sql.transformation.schema import (
     Workgraphs,
 )
 from diracx.db.sql.utils.counters import counter_locks_table
+from diracx.testing.sqldb import SERVER_SQL_BACKENDS
 
 
 @pytest.fixture
@@ -384,13 +387,163 @@ async def test_get_compute_facet(
 
 async def test_insert_requirements_deduplicates(transformation_db: TransformationDB):
     async with transformation_db as db:
-        await db.insert_requirements(b"\x01" * 32, {"cpu": 4})
+        await db.insert_requirements({b"\x01" * 32: {"cpu": 4}})
     async with transformation_db as db:
-        await db.insert_requirements(b"\x01" * 32, {"cpu": 4})
+        await db.insert_requirements({b"\x01" * 32: {"cpu": 4}})
         count = await db.conn.scalar(
             select(func.count()).select_from(RequirementsTemplates)
         )
     assert count == 1
+
+
+async def test_insert_processes_deduplicates(transformation_db: TransformationDB):
+    a, b = b"a" * 32, b"b" * 32
+    async with transformation_db as db:
+        await db.insert_processes({a: {"class": "Workflow"}})
+    async with transformation_db as db:
+        await db.insert_processes({a: {"class": "Workflow"}, b: {"class": "Tool"}})
+        await db.insert_processes({})
+        count = await db.conn.scalar(select(func.count()).select_from(Processes))
+    assert count == 2
+
+
+async def test_get_processes_returns_only_what_is_stored(
+    transformation_db: TransformationDB,
+):
+    a = b"a" * 32
+    async with transformation_db as db:
+        await db.insert_processes({a: {"class": "Workflow", "steps": []}})
+        found = await db.get_processes([a, b"z" * 32])
+    assert found == {a: {"class": "Workflow", "steps": []}}
+
+
+async def test_get_processes_across_chunks(
+    transformation_db: TransformationDB, small_chunks
+):
+    stored = {bytes([i]) * 32: {"class": "Workflow", "label": str(i)} for i in range(5)}
+    async with transformation_db as db:
+        await db.insert_processes(stored)
+        found = await db.get_processes([*stored, b"z" * 32, next(iter(stored))])
+    assert found == stored
+
+
+async def test_stored_processes_re_hash_to_their_identity(
+    transformation_db: TransformationDB,
+):
+    # A database may re-sort keys and reformat numbers in a JSON column, so a
+    # row read back is not the bytes that were hashed: it must still hash the same
+    tool = {
+        "class": "CommandLineTool",
+        "id": "#tool.cwl",
+        "baseCommand": ["lb-prod-run"],
+        "inputs": [
+            {
+                "id": "#tool.cwl/conf",
+                "type": "Any",
+                "default": [0.1, 1e-7, -0.0, 1.5e300, "ünïcødé", {"z": 1, "a": 2}],
+            },
+            # Named types, as cwltool --pack writes them
+            {
+                "id": "#tool.cwl/mode",
+                "type": {
+                    "type": "enum",
+                    "name": "#tool.cwl/mode/Mode",
+                    "symbols": ["#tool.cwl/mode/Mode/fast", "#tool.cwl/mode/Mode/full"],
+                },
+            },
+            {
+                "id": "#tool.cwl/event",
+                "type": {
+                    "type": "record",
+                    "name": "#tool.cwl/event/Event",
+                    "fields": [
+                        {"name": "#tool.cwl/event/Event/run", "type": "int"},
+                        {"name": "#tool.cwl/event/Event/weight", "type": "double"},
+                    ],
+                },
+            },
+        ],
+        "outputs": [],
+    }
+    workflow = {
+        "class": "Workflow",
+        "id": "#main",
+        "inputs": [],
+        "outputs": [],
+        "steps": [{"id": "#main/s0", "run": "#tool.cwl", "in": [], "out": []}],
+    }
+    packed = {"cwlVersion": "v1.2", "$graph": [workflow, tool]}
+    rows = {
+        entry_identity(packed, entry_id): subgraph(packed, entry_id)
+        for entry_id in ("#main", "#tool.cwl")
+    }
+    async with transformation_db as db:
+        await db.insert_processes(rows)
+    async with transformation_db as db:
+        stored = await db.get_processes(rows)
+    assert stored.keys() == rows.keys()
+    for process_id, document in stored.items():
+        root = document["$graph"][0]["id"]
+        assert entry_identity(document, root) == process_id
+
+
+def _nested(depth: int) -> dict:
+    """An object whose depth, as MySQL's ``JSON_DEPTH`` counts it, is ``depth``."""
+    document: dict = {}
+    for _ in range(depth - 1):
+        document = {"a": document}
+    return document
+
+
+async def test_a_process_nested_30_deep_is_stored(
+    transformation_db: TransformationDB,
+):
+    # Submissions are to be refused from 31 levels deep, below what the
+    # backends refuse: MariaDB checks that a JSON column is valid JSON, which
+    # fails from 32 levels deep, and MySQL's JSON type refuses more than 100
+    key = b"\x1e" * 32
+    async with transformation_db as db:
+        await db.insert_processes({key: _nested(30)})
+        await db.insert_requirements({key: _nested(30)})
+    async with transformation_db as db:
+        assert await db.get_processes([key]) == {key: _nested(30)}
+        stored = await db.conn.scalar(
+            select(RequirementsTemplates.requirements_template).where(
+                RequirementsTemplates.requirements_template_id == key
+            )
+        )
+    assert stored == _nested(30)
+
+
+@pytest.mark.parametrize("sql_db_url", SERVER_SQL_BACKENDS, indirect=True)
+async def test_storing_a_stored_process_does_not_wait_for_another_transaction(
+    transformation_db: TransformationDB,
+):
+    """Submissions running the same stored tool do not queue behind each other."""
+    key, process = b"\x03" * 32, {"class": "Workflow"}
+    async with transformation_db as db:
+        await db.insert_processes({key: process})
+    stored, release = asyncio.Event(), asyncio.Event()
+
+    async def first():
+        async with transformation_db as db:
+            await db.insert_processes({key: process})
+            stored.set()
+            await release.wait()
+
+    async def second():
+        async with transformation_db as db:
+            await db.conn.execute(text("SET SESSION innodb_lock_wait_timeout = 1"))
+            await db.insert_processes({key: process})
+            await db.insert_requirements({key: process})
+
+    holder = asyncio.create_task(first())
+    await stored.wait()
+    try:
+        await second()
+    finally:
+        release.set()
+        await holder
 
 
 async def test_insert_compute_parcels(

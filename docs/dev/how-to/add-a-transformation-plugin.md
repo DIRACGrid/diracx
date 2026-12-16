@@ -62,22 +62,25 @@ Use a `model_validator` for rules that span several fields, and make sure the de
 A feeder yields three kinds of proposal:
 
 - `FeederInput` is one input. Give it an `lfn` and `lfn_size` for a file, or only a `descriptor` for anything else, such as a seed. The core inserts it as `Unassigned`, and drops it if the transformation already has an input with the same `(lfn, descriptor)`. Yielding an input twice is therefore harmless.
-- `SetFeederState` stores a new bookmark, at the latest together with the inputs yielded before it. Inputs may be committed earlier, in batches, so after a restart the feeder can yield some of them again; the core drops those duplicates. Yield a bookmark after each batch so that a restart repeats as little as possible.
+- `SetFeederState` stores a new bookmark, at the latest together with the inputs yielded before it. Inputs may be committed earlier, in batches, so after a restart the feeder can yield some of them again; the core drops those duplicates. Yield a bookmark regularly, for example every thousand inputs, so that a restart repeats as little as possible. How often is up to the feeder: it is independent of how many inputs the core commits at once.
 - `NoMoreFeederInputs` signals that the source is exhausted. The core disables the feeder and stops reading from the generator.
 
-`feeder_state` is the last bookmark the feeder stored. It is read-only: to change it, yield a `SetFeederState`. Its content is whatever JSON the feeder stored, so check its shape before using it.
+`feeder_state` is the last bookmark the feeder stored. It is read-only: to change it, yield a `SetFeederState`. Its content is whatever JSON the feeder stored, so check its shape before using it, and raise `InvalidFeederStateError` if it is not one your feeder writes.
 
 ```python
 from collections.abc import AsyncGenerator, Mapping
 
 from pydantic import JsonValue
 
+from diracx.core.exceptions import InvalidFeederStateError
 from diracx.core.models.transformation import (
     FeederInput,
     FeederProposal,
     NoMoreFeederInputs,
     SetFeederState,
 )
+
+BOOKMARK_INTERVAL = 1000
 
 
 async def seed_feeder(
@@ -89,11 +92,14 @@ async def seed_feeder(
     next_seed = feeder_state.get("next_seed", 0)
     # bool is a subclass of int, but not a seed
     if not isinstance(next_seed, int) or isinstance(next_seed, bool):
-        raise ValueError(f"Unexpected bookmark: {feeder_state!r}")
+        raise InvalidFeederStateError(feeder_state, "'next_seed' is not an integer")
     target = feeder_args.scouting_count if scouting else feeder_args.max_count
 
     for seed in range(next_seed, target):
         yield FeederInput(descriptor={"seed": seed})
+        if (seed + 1) % BOOKMARK_INTERVAL == 0:
+            # Store progress now and then, so a restart repeats little
+            yield SetFeederState(state={"next_seed": seed + 1})
     yield SetFeederState(state={"next_seed": max(next_seed, target)})
     if not scouting:
         # Every seed up to max_count is issued: nothing more will come
@@ -101,6 +107,8 @@ async def seed_feeder(
 ```
 
 Keep branching on `scouting` minimal, so that what runs during scouting stays representative of what runs afterwards.
+
+DiracX ships a simpler feeder of this kind, `Integer`, in `diracx-logic/src/diracx/logic/transformations/feeders/integer.py`: it issues seeds up to `max_count` and ignores `scouting`.
 
 ### Write a packer
 
@@ -246,7 +254,7 @@ proposals = [
 
 Plugins shipped with DiracX live in `diracx-logic/src/diracx/logic/transformations/feeders/` and `packers/`, and are registered in `diracx-logic/pyproject.toml`. An extension's plugins live in its own logic package, such as `gubbins-logic`, and are registered in that package's `pyproject.toml`.
 
-Add the function to the entry-point group of its kind in your package's `pyproject.toml`. The entry-point name is what a transformation stores in its `Feeder` or `Packer` column:
+Add the function to the entry-point group of its kind in your package's `pyproject.toml`:
 
 ```toml
 [project.entry-points."diracx.transformation.feeders"]
@@ -255,6 +263,26 @@ Catalog = "gubbins.logic.transformations.feeders:catalog_feeder"
 [project.entry-points."diracx.transformation.packers"]
 Trivial = "gubbins.logic.transformations.packers:trivial_packer"
 ```
+
+The entry-point name is how workgraph authors choose the plugin, in the `dirac:Feeder` hint of a workflow input and the `dirac:Transformation` hint of a step:
+
+```yaml
+inputs:
+  events:
+    dirac:Feeder:
+      name: Integer
+      args: {max_count: 1000}
+steps:
+  MCSimulation:
+    hints:
+      dirac:Transformation:
+        packer: {name: FixedSize, args: {group_size: 10}}
+```
+
+Submission copies the name into the transformation's `Feeder` or `Packer` column, and the task that runs the plugin loads it by that name. So:
+
+- Name the plugin after what it does, without its kind: `Integer` and `FixedSize`, not `IntegerFeeder`, since the hint already says which kind it is.
+- Treat the name as permanent once released. Stored transformations and existing workgraph documents refer to it, so renaming a plugin means keeping its old name registered as well.
 
 If an extension registers a name that DiracX also registers, the extension's plugin wins.
 
