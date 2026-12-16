@@ -41,9 +41,9 @@ submission (`compile_workgraph`) runs it before reading anything else:
     document against the CWL v1.2 schema, from the document already parsed
     and with a fetcher that reads nothing, so a reference to any other file
     or URL is refused. This comes first, so that the checks after it only
-    ever read CWL; only the 1 MiB document size limit
-    (`check_document_size`), which reads any JSON, runs before it, so that
-    the limit also bounds the work validation does. How step inputs are
+    ever read CWL; only the 1 MiB size and 30-level depth limits
+    (`check_document_size`), which read any JSON, run before it, so that
+    they also bound the work validation does. How step inputs are
     wired is not checked yet: cwl-utils' static checker will do that once a
     release includes common-workflow-language/cwl-utils#480.
 2. **Self-contained** (`check_self_contained`): nothing in the document may

@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from diracx.core.cwl import PolicyViolationError, check_policy
+from diracx.core.cwl import (
+    PolicyViolationError,
+    check_document_size,
+    check_policy,
+)
 from diracx.core.cwl.identity import MAX_INLINE_DEPTH
 from diracx.core.cwl.policy import MAX_DOCUMENT_BYTES, MAX_PROCESS_BYTES
 
@@ -171,21 +175,23 @@ def test_steps_that_are_not_objects_are_refused_in_an_inline_body():
         check_policy(document)
 
 
-def test_inline_processes_nested_too_deep_are_refused():
-    check_policy(nested(MAX_INLINE_DEPTH))
-    with pytest.raises(
-        PolicyViolationError,
-        match=f"step #main/s{MAX_INLINE_DEPTH - 1} runs an inline process nested "
-        f"more than {MAX_INLINE_DEPTH} deep",
-    ):
-        check_policy(nested(MAX_INLINE_DEPTH + 1))
-
-
-def test_documents_nested_too_deep_to_read_are_refused():
+@pytest.mark.parametrize("depth", [MAX_INLINE_DEPTH, 2000])
+def test_inline_processes_nested_deeply_are_refused_by_the_depth_bound(depth):
+    """Each inline body is three levels down, so the bound comes first."""
     # Small enough to be submitted: the size limit does not bound the depth
-    assert 2000 * len(json.dumps(nested(1))) < MAX_DOCUMENT_BYTES
-    with pytest.raises(PolicyViolationError, match="nested too deeply"):
-        check_policy(nested(2000))
+    assert depth * len(json.dumps(nested(1))) < MAX_DOCUMENT_BYTES
+    with pytest.raises(PolicyViolationError, match="more than the 30 accepted"):
+        check_policy(nested(depth))
+
+
+@pytest.mark.parametrize("depth", [31, 5000])
+def test_the_size_check_bounds_the_depth_too(depth):
+    """It runs first, so nothing after it walks a document deeper than 30."""
+    value = "x"
+    for _ in range(depth):
+        value = {"a": value}
+    with pytest.raises(PolicyViolationError, match="more than the 30 accepted"):
+        check_document_size({"doc": value})
 
 
 def test_abstract_operations_are_refused_wherever_they_are():

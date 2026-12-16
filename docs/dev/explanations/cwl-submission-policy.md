@@ -40,13 +40,12 @@ in.
     does not rely on the schema having been validated, so it refuses what it
     cannot read rather than fail on it.
 - **Steps given as a list or map of objects**, for the same reason.
-- **Inline `run` bodies nested at most 32 deep** below a `$graph` entry.
-    Real documents nest as deep as their files run one another, a handful at
-    most; a small document could otherwise nest
-    enough of them to exhaust the stack of whatever reads it. A document
-    nested too deeply to be read at all is refused outright. On submission,
-    `check_self_contained` has already refused any document nested more than
-    30 levels deep, which allows fewer inline bodies than this.
+- **Nested at most 30 levels deep** (`MAX_JSON_DEPTH`, counted as MySQL's
+    `JSON_DEPTH` counts it), checked with the size, before anything else
+    reads the document, so no walk over it can exhaust the stack
+    ([CWL process identity](cwl-process-identity.md)). An inline `run` body
+    is three levels below the step running it, which leaves room for the
+    handful real documents have, as deep as their files run one another.
 
 The lists are kept narrow on purpose: accepting more later is safe, but
 refusing what was accepted would break documents already stored.

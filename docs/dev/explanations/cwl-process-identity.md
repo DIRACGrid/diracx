@@ -58,7 +58,9 @@ document, such as a `$graph` that is not a list of processes or `steps` that
 are not a list or map of objects.
 
 It refuses a document nested more than 30 levels deep (`MAX_JSON_DEPTH`,
-counted as MySQL's `JSON_DEPTH` counts it), before anything reads it further.
+counted as MySQL's `JSON_DEPTH` counts it), before anything reads it further;
+on submission, `check_document_size` has refused it already, before
+validation.
 Every stored row is the document or a part of it, and the databases refuse
 deeper JSON at different depths: MariaDB from 32 levels, MySQL beyond 100.
 Real processes nest about 10 deep. The bound also keeps every walk over the

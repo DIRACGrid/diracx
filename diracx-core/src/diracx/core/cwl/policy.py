@@ -12,7 +12,7 @@ from typing import Any
 
 from diracx.core.hashing import canonical_json_bytes
 
-from .identity import MAX_INLINE_DEPTH, _graph
+from .identity import MAX_JSON_DEPTH, _graph, json_depth
 
 # Requirement classes every backend can honour, named as in the CWL v1.2
 # specification (https://www.commonwl.org/v1.2/CommandLineTool.html and
@@ -100,25 +100,28 @@ def check_policy(document: dict[str, Any]) -> None:
 
 
 def check_document_size(document: Any) -> None:
-    """Refuse a document larger than :data:`MAX_DOCUMENT_BYTES`.
+    """Refuse a document too large or nested too deeply.
 
-    It reads any JSON value, so it can run before validation, which takes
-    seconds for a large document: the limit then bounds that work too.
+    That is, larger than :data:`MAX_DOCUMENT_BYTES`, or nested more than
+    :data:`~diracx.core.cwl.identity.MAX_JSON_DEPTH` levels deep. It reads
+    any JSON value, so it can run before validation, which takes seconds for
+    a large document and recurses as deep as the document nests: the limits
+    then bound that work too.
 
     Args:
         document: A submitted document, valid CWL or not.
 
     Raises:
-        PolicyViolationError: If its canonical form is too large, or it is
-            nested too deeply to be read.
+        PolicyViolationError: If it is nested too deeply, or its canonical
+            form is too large.
     """
-    try:
-        size = len(canonical_json_bytes(document))
-    except RecursionError:
-        # Whatever is nested, nothing below could walk it either
+    # Measured without recursing, so before anything that does
+    if (depth := json_depth(document)) > MAX_JSON_DEPTH:
         raise PolicyViolationError(
-            "the document is nested too deeply to be read"
-        ) from None
+            f"the document is nested {depth} levels deep, more than the "
+            f"{MAX_JSON_DEPTH} accepted"
+        )
+    size = len(canonical_json_bytes(document))
     if size > MAX_DOCUMENT_BYTES:
         raise PolicyViolationError(
             f"the document is {size} bytes, more than {MAX_DOCUMENT_BYTES}; "
@@ -126,8 +129,12 @@ def check_document_size(document: Any) -> None:
         )
 
 
-def _problems(name: str, process: dict[str, Any], depth: int = 0) -> Iterator[str]:
-    """What is wrong with a process and the inline bodies its steps run."""
+def _problems(name: str, process: dict[str, Any]) -> Iterator[str]:
+    """What is wrong with a process and the inline bodies its steps run.
+
+    Recurses once per inline body, which :func:`check_document_size` has
+    bounded: each is three levels below the step running it.
+    """
     size = _size(process)
     if size > MAX_PROCESS_BYTES:
         yield (
@@ -136,17 +143,9 @@ def _problems(name: str, process: dict[str, Any], depth: int = 0) -> Iterator[st
         )
     yield from (f"{name} {problem}" for problem in _check(process))
     for step in _steps(process) or []:
-        if not isinstance(step.get("run"), dict):
-            continue
-        if depth == MAX_INLINE_DEPTH:
-            yield (
-                f"{name} runs an inline process nested more than "
-                f"{MAX_INLINE_DEPTH} deep; make it a $graph entry and name it "
-                "in run"
-            )
-        else:
+        if isinstance(step.get("run"), dict):
             inline = f"the inline process of step {step.get('id', '?')}"
-            yield from _problems(inline, step["run"], depth + 1)
+            yield from _problems(inline, step["run"])
 
 
 def _size(process: dict[str, Any]) -> int:
