@@ -30,17 +30,17 @@ The code is split across the packages as usual. As with routers, the tasks hold 
 | `diracx-core`  | `diracx.core.models.transformation`, `diracx.core.exceptions` | the proposals (`FeederInput`, `SetFeederState`, `NoMoreFeederInputs`), with the input fields shared with packers in `TransformationInput`; the `Feeder` Protocol, `InvalidFeederStateError` |
 | `diracx-db`    | `TransformationDB`                                            | `list_feedable_transformation_ids`, `get_transformation`, `insert_unassigned_inputs`, `set_feeder_state`, `set_feeder_enabled`                                                              |
 | `diracx-logic` | `diracx.logic.transformations`                                | `list_feedable_transformation_ids`, `feed_transformation`, `write_feeder_proposals`, `load_plugin`, `validate_plugin_args`, and the `Integer` feeder in `feeders/`                          |
-| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederSettings`, `FeederRetryPolicy`                                                                                                          |
+| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederRetryPolicy`                                                                                                                            |
 
 ## The sweep
 
-`FeederSweepTask` is a periodic task. It lists the feedable transformations with `list_feedable_transformation_ids()` from `diracx.logic.transformations`, schedules one `FeedTransformationTask` for each, and returns how many it scheduled. Like every periodic task it holds a mutex on its own class, so only one sweep runs at a time.
+`FeederSweepTask` is a periodic task, run every 60 seconds (see [Schedule and running by hand](#schedule-and-running-by-hand)). It lists the feedable transformations with `list_feedable_transformation_ids()` from `diracx.logic.transformations`, schedules one `FeedTransformationTask` for each, and returns how many it scheduled. Like every periodic task it holds a mutex on its own class, so only one sweep runs at a time.
 
 The sweep does no feeding itself. One task per transformation, as DX-ADR-006 asks, means a slow feeder delays only its own transformation, while the workers feed many transformations in parallel.
 
 ## A feeder run
 
-`FeedTransformationTask` takes the ID of one transformation, as a string since task arguments are serialised with msgpack. Once it holds its [locks](#locks), it calls `feed_transformation()` from `diracx.logic.transformations` and returns its result. `feed_transformation()`:
+`FeedTransformationTask` takes the ID of one transformation, as a string since task arguments are serialised with msgpack. It rewrites the ID in the canonical form of its UUID, lower case with hyphens, since its lock keys are built from the string: an ID spelt in upper case, without hyphens or in braces takes the same locks as the sweep's, and a string that is not a UUID raises `ValueError` before any lock is taken. Once it holds its [locks](#locks), it calls `feed_transformation()` from `diracx.logic.transformations` and returns its result. `feed_transformation()`:
 
 1. Reads the transformation again, in a short transaction of its own. Between the sweep and the run the transformation may have left `Active`, or had its feeder unset or disabled; the run then logs why and returns `False` without loading anything. A transformation that does not exist raises `TransformationNotFoundError`, which the task catches: it logs that the transformation no longer exists and returns `False`, a skip rather than a failure.
 2. Loads the plugin named in `Feeder` with `load_plugin()`, from the `diracx.transformation.feeders` entry-point group, which also checks its signature against the `Feeder` Protocol. Loads are cached, so this happens once per worker process.
@@ -88,14 +88,9 @@ A run that finds a lock held is put back by the worker and tried again 5 seconds
 
 Whatever was committed before a failure stays, and the transformation stays feedable, so the next sweep schedules another run, which resumes from the last bookmark.
 
-## Settings and running by hand
+## Schedule and running by hand
 
-The sweep is off by default. `FeederSettings` reads:
-
-- `DIRACX_TASKS_FEEDER_ENABLED`: whether the scheduler runs the sweep (default `false`);
-- `DIRACX_TASKS_FEEDER_INTERVAL_SECONDS`: how often it runs (default `60`).
-
-Both tasks also need `DIRACX_DB_URL_TRANSFORMATIONDB`. `run_local.sh` enables the sweep every 10 seconds.
+The sweep is enabled and runs every 60 seconds. Both are set on the class: `default_schedule = IntervalSeconds(60)`, and the `_enabled` flag that every `PeriodicBaseTask` has, true by default. There are no settings or environment variables for either. Being enabled costs one query per sweep, which schedules nothing until a transformation is `Active` with an enabled feeder. Both tasks need `DIRACX_DB_URL_TRANSFORMATIONDB`.
 
 Either task can be run once with `diracx-tasks call` ([Run a task manually](../../../admin/how-to/tasks/run-task-manually.md)):
 
@@ -129,5 +124,6 @@ inputs:
 - **Scouting.** Feeders are always called with `scouting=False`, as `feed_transformation()` cannot yet read whether the transformation's workgraph is `Scouting`.
 - **Injected dependencies.** `feed_transformation()` does not resolve `INJECTED` parameters yet, so `load_plugin()` refuses a feeder that declares one.
 - **The feeder is checked late.** Workgraph submission (`submit_workgraph()`) checks only the shape of the `dirac:Feeder` hint, not that a feeder of that name exists or that its arguments match the feeder's model. Either mistake is found by the first feeder run, which raises `ConfigurationError` and is not retried. The transformation stays feedable, though, so every later sweep schedules a new run that fails the same way, until the transformation is fixed or its feeder disabled.
+- **Fixed schedule.** DX-ADR-001 makes a periodic task's schedule and enabled flag defaults that the configuration can override, for all VOs or per VO, with the model described in [Tasks configuration reference](../../../admin/reference/tasks-configuration.md). The scheduler does not read that configuration yet ([#830](https://github.com/DIRACGrid/diracx/issues/830)), so changing how often the sweep runs, or turning it off, means changing the class.
 - **Queued runs.** Nothing stops the sweep from scheduling a run for a transformation that already has one waiting, and a run waiting on a lock is retried without limit. A feeder that runs for longer than the sweep interval therefore collects waiting runs.
 - **Feeders still to come.** The edge feeder that reads a producer's outputs ([#1087](https://github.com/DIRACGrid/diracx/issues/1087)), catalog feeders, the reconciliation action at `Finalizing`, the hooks that change `FeederArgs` or disable a feeder, the input counters of [DX-ADR-009](../../../adr/DX-ADR-009_counters.md), and pinning a feeder's version per transformation are all future work ([#1082](https://github.com/DIRACGrid/diracx/issues/1082)).
