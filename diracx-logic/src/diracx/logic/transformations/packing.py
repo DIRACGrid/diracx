@@ -165,9 +165,6 @@ async def pack_transformation(
             for packer_input in page:
                 claimed.add(packer_input.input_id)
                 yield packer_input
-            # SKIP LOCKED leaves out rows locked by other transactions before
-            # LIMIT applies, so a page shorter than asked for means no
-            # unlocked eligible input is left
             if len(page) < limit:
                 return
             after = page[-1].input_id
