@@ -15,7 +15,6 @@ import logging
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import PositiveInt
 from uuid_utils import UUID
 
 from diracx.core.exceptions import (
@@ -23,7 +22,6 @@ from diracx.core.exceptions import (
     InvalidFeederStateError,
     TransformationNotFoundError,
 )
-from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
 from diracx.logic.transformations import (
     feed_transformation,
@@ -38,24 +36,6 @@ from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
 
 logger = logging.getLogger(__name__)
-
-
-class FeederSettings(ServiceSettingsBase):
-    """Settings controlling the transformation feeders."""
-
-    model_config = ServiceSettingsBase.model_config | {
-        "env_prefix": "DIRACX_TASKS_FEEDER_",
-        "use_attribute_docstrings": True,
-    }
-
-    enabled: bool = False
-    """Whether the feeder sweep is scheduled automatically."""
-
-    interval_seconds: PositiveInt = 60
-    """How often the sweep schedules a feeder run for each feedable transformation."""
-
-
-_settings = FeederSettings()
 
 
 class FeederRetryPolicy(ExponentialBackoff):
@@ -95,12 +75,13 @@ class FeederSweepTask(PeriodicBaseTask):
     A transformation is feedable when it is ``Active``, has a feeder, and that
     feeder is enabled. Each run holds a mutex on its transformation, so many
     transformations are fed in parallel while no two runs for one overlap.
+
+    Runs every 60 seconds.
     """
 
     priority = Priority.BACKGROUND
     size = Size.SMALL
-    _enabled = _settings.enabled
-    default_schedule = IntervalSeconds(_settings.interval_seconds)
+    default_schedule = IntervalSeconds(60)
 
     async def execute(self, transformation_db: TransformationDB) -> int:
         """Schedule a feeder run for each feedable transformation.

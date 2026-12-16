@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import func, insert, select
 from uuid_utils import UUID, uuid7
 
@@ -89,11 +88,6 @@ def scheduled(monkeypatch) -> list[str]:
 
     monkeypatch.setattr(FeedTransformationTask, "schedule", fake_schedule)
     return calls
-
-
-def test_settings_are_validated():
-    with pytest.raises(ValidationError):
-        feeder_module.FeederSettings(interval_seconds=0)
 
 
 async def test_sweep_schedules_one_run_per_feedable_transformation(
