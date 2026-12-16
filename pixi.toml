@@ -232,7 +232,8 @@ gha-pinact = {cmd ="pinact run" , description = "Run Pinact GHA versions update"
 # Feature for summarising changes to pixi.lock
 [feature.lock-diff.dependencies]
 python = "*"
-pixi-diff = "*"
+# pixi-diff bundles its own pixi, which must satisfy requires-pixi above
+pixi-diff = ">=0.1.10"
 pixi-diff-to-markdown = "*"
 [feature.lock-diff.tasks.lock-diff]
 cmd = "python scripts/pixi_lock_diff.py"
