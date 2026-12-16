@@ -21,7 +21,7 @@ DiracX is structured into various modules, each serving a distinct purpose:
 - **`diracx-db`**: Data Access Layer, focuses on database functionalities.
 - **`diracx-logic`**: Business Logic Layer, comprises Dirac logic.
 - **`diracx-routers`**: Presentation Layer, handles user interactions through HTTP using a FastAPI application.
-- **`diracx-tasks`**: Background work, run periodically or on request by the [task system](../tasks/index.md). Like `diracx-routers`, it is an entry point to `diracx-logic`: it handles scheduling, locks and retries, and contains no logic of its own.
+- **`diracx-tasks`**: Background work, run periodically or on request by the [task system](../tasks/index.md). Like `diracx-routers`, it is an entry point to `diracx-logic`: it handles scheduling, locks and retries, and contains no business logic of its own.
 - **`diracx-client`**: A client auto-generated from the OpenAPI specification in `diracx-routers`.
 - **`diracx-api`**: Provides higher-level operations building on `diracx-client`.
 - **`diracx-cli`**: The command line interface (`dirac`).
@@ -76,7 +76,7 @@ flowchart BT
 
 ```
 
-`diracx-routers` and `diracx-tasks` are the two ways into the backend: a route runs when a client makes an HTTP request, a task when the task system schedules it. Both call `diracx-logic`, and only `diracx-logic` calls `diracx-db`. The rules each package follows are in the [coding conventions](../../reference/coding-conventions.md#architecture).
+`diracx-routers` and `diracx-tasks` are the two ways into the backend: a route runs when a client makes an HTTP request, a task when the task system schedules it. Both call `diracx-logic`, and only `diracx-logic` calls `diracx-db`, with two exceptions: access policies read the database to decide whether a request is allowed, and the task system itself manages its own `TaskDB`. The rules each package follows are in the [coding conventions](../../reference/coding-conventions.md#architecture).
 
 ### Versioning Strategy
 

@@ -108,6 +108,8 @@ For tasks that should run once per VO, subclass `PeriodicVoAwareBaseTask`. The s
 from diracx.tasks.plumbing.base_task import PeriodicVoAwareBaseTask
 from diracx.tasks.plumbing.schedules import CronSchedule
 
+from gubbins.logic.lollygag import get_owner_object
+
 
 @dataclasses.dataclass
 class OwnerReportTask(PeriodicVoAwareBaseTask):
@@ -149,12 +151,14 @@ Raise `TaskRetryRequestedError` inside `execute()` to signal that the task shoul
 ```python
 from diracx.tasks.plumbing.exceptions import TaskRetryRequestedError
 
+from gubbins.logic.lollygag import get_owner_object
+
 
 async def execute(self, lollygag_db: LollygagDB, **kwargs):
-    result = await try_sync_owner(lollygag_db, self.owner_name)
-    if result.needs_retry:
-        raise TaskRetryRequestedError("upstream not ready")
-    return result.value
+    owners = await get_owner_object(lollygag_db)
+    if not owners:
+        raise TaskRetryRequestedError("no owner registered yet")
+    return owners
 ```
 
 ### Test interactively

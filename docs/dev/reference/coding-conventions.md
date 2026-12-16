@@ -204,7 +204,7 @@ To make sure that each part of DiracX is doing only what it is supposed to do, y
 
 `diracx-routers` and `diracx-tasks` are the two entry points to the same logic, and neither should contain any of it:
 
-- A route or a task declares the databases it needs as parameters, so that they are injected, and passes them to a `diracx-logic` function. It should not call the methods of a database itself.
+- A route or a task declares the databases it needs as parameters, so that they are injected, and passes them to a `diracx-logic` function. It should not call the methods of a database itself. Access policies, which read the database to decide whether a request is allowed, and the task system's own plumbing (`diracx.tasks.plumbing`, which manages `TaskDB`) are the exceptions.
 - The `execute()` method of a task should be short: ideally it calls one `diracx-logic` function and returns the result.
 
 For example, the task that cleans the sandbox store only sets when and how it runs, and calls one function of `diracx-logic`:

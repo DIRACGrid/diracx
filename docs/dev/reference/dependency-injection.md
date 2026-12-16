@@ -16,17 +16,21 @@ Database connections are automatically managed through dependency injection with
 
 ```python
 from diracx.db.sql import JobDB, JobLoggingDB
+from diracx.logic.jobs import submit_jdl_jobs as submit_jdl_jobs_bl
 
 
-@router.get("/jobs/{job_id}")
-async def get_job(
-    job_id: int,
+@router.post("/jdl")
+async def submit_jdl_jobs(
+    job_definitions: list[str],
     job_db: JobDB,
     job_logging_db: JobLoggingDB,
-) -> JobInfo:
-    # Database connections are automatically managed
-    job_info = await job_db.get_job_info(job_id)
-    return job_info
+    user_info: Annotated[AuthorizedUserInfo, Depends(verify_dirac_access_token)],
+    config: Config,
+) -> list[InsertedJob]:
+    # Database connections are automatically managed and passed to diracx-logic
+    return await submit_jdl_jobs_bl(
+        job_definitions, job_db, job_logging_db, user_info, config
+    )
 ```
 
 Available database dependencies:
@@ -250,7 +254,8 @@ Here's a complete example showing multiple dependency types:
 
 ```python
 from diracx.core.settings import AuthSettings
-from diracx.db.sql import JobDB
+from diracx.db.sql import JobDB, JobLoggingDB
+from diracx.logic.jobs import submit_jdl_jobs as submit_jdl_jobs_bl
 from diracx.routers.dependencies import Config
 from diracx.routers.utils.users import AuthorizedUserInfo, verify_dirac_access_token
 from diracx.routers.jobs.access_policies import CheckWMSPolicyCallable, ActionType
@@ -262,17 +267,20 @@ async def submit_job(
     config: Config,
     auth_settings: AuthSettings,
     job_db: JobDB,
+    job_logging_db: JobLoggingDB,
     user_info: Annotated[AuthorizedUserInfo, Depends(verify_dirac_access_token)],
     check_permissions: CheckWMSPolicyCallable,
 ) -> dict:
     """Submit a job with full dependency injection."""
     # Check if user can create jobs
     await check_permissions(action=ActionType.CREATE, job_db=job_db)
-    # All dependencies are automatically injected and managed
-    job_id = await job_db.insert_job(job_definition, user_info.preferred_username)
+    # All dependencies are automatically injected, and passed to diracx-logic
+    [inserted_job] = await submit_jdl_jobs_bl(
+        [job_definition], job_db, job_logging_db, user_info, config
+    )
 
     return {
-        "job_id": job_id,
+        "job_id": inserted_job.job_id,
         "submitted_by": user_info.preferred_username,
         "vo": config.vo,
     }
