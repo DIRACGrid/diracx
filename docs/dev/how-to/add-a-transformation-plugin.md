@@ -138,8 +138,10 @@ Each identifier yields an input with descriptor
 The feeder starts from an empty bookmark and saves `next_index` every 1,000
 items and after the last item. The bookmark also stores `items_sha256`, the
 SHA-256 of the ordered list serialized as compact, ASCII-escaped JSON in UTF-8.
-A restart resumes at `next_index`, and changing the list or its order invalidates
-the bookmark. The core deduplicates inputs replayed after an interrupted run.
+A restart resumes at `next_index`. If the configured list or its order has
+changed since the bookmark was saved, the feeder run fails with
+`InvalidFeederStateError`. The core deduplicates inputs replayed after an
+interrupted run.
 An empty list or a bookmark at the end signals exhaustion immediately without
 writing a new bookmark. Scouting uses the same proposals as a full run. The
 current materializer invokes feeders with `scouting=False`.
