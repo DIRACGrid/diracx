@@ -6,7 +6,6 @@ from typing import get_args, get_type_hints
 from unittest.mock import AsyncMock
 
 import pytest
-from pydantic import ValidationError
 from uuid_utils import UUID, uuid7
 
 from diracx.core.exceptions import (
@@ -27,11 +26,6 @@ def test_tasks_are_registered():
     registry = load_task_registry()
     assert registry["transformations:PackerSweepTask"] is PackerSweepTask
     assert registry["transformations:PackTransformationTask"] is PackTransformationTask
-
-
-def test_sweep_is_off_by_default():
-    # Packing must be enabled explicitly (DIRACX_TASKS_PACKER_ENABLED)
-    assert PackerSweepTask._enabled is False
 
 
 def test_serialize_round_trip():
@@ -74,13 +68,6 @@ def test_pack_task_locks_one_spelling_of_the_transformation_id(spelling):
 def test_pack_task_rejects_an_id_that_is_not_a_uuid():
     with pytest.raises(ValueError):
         PackTransformationTask(transformation_id="not-a-uuid")
-
-
-def test_settings_must_be_positive():
-    with pytest.raises(ValidationError):
-        packer_module.PackerSettings(interval_seconds=0)
-    with pytest.raises(ValidationError):
-        packer_module.PackerSettings(max_inputs_per_invocation=0)
 
 
 async def test_sweep_schedules_one_task_per_active_transformation(monkeypatch):
@@ -148,7 +135,7 @@ async def test_pack_task_delegates_to_logic(monkeypatch):
         UUID(str(transformation_id)),
         transformation_db=transformation_db,
         flush=True,
-        max_inputs=packer_module._settings.max_inputs_per_invocation,
+        max_inputs=PackTransformationTask.max_inputs_per_run,
     )
 
 

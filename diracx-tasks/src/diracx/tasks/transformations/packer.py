@@ -13,14 +13,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
-from pydantic import PositiveInt
 from uuid_utils import UUID
 
 from diracx.core.exceptions import ConfigurationError, TransformationNotFoundError
 from diracx.core.models.transformation import PackingSummary
-from diracx.core.settings import ServiceSettingsBase
 from diracx.db.sql import TransformationDB
 from diracx.logic.transformations import (
     list_packable_transformation_ids,
@@ -35,31 +33,6 @@ from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
 
 logger = logging.getLogger(__name__)
-
-
-class PackerSettings(ServiceSettingsBase):
-    """Settings controlling the transformation packer."""
-
-    model_config = ServiceSettingsBase.model_config | {
-        "env_prefix": "DIRACX_TASKS_PACKER_",
-        "use_attribute_docstrings": True,
-    }
-
-    enabled: bool = False
-    """Whether the packer sweep is scheduled automatically."""
-
-    interval_seconds: PositiveInt = 60
-    """How often the sweep schedules a packer run for each active transformation."""
-
-    max_inputs_per_invocation: PositiveInt = 100_000
-    """Maximum number of inputs offered to a packer in one run.
-
-    Bounds a run's memory: about 200 bytes per input in the core, plus about
-    1 KB for each input the packer keeps.
-    """
-
-
-_settings = PackerSettings()
 
 
 class PackerRetryPolicy(ExponentialBackoff):
@@ -95,12 +68,14 @@ class PackerSweepTask(PeriodicBaseTask):
     Each run holds its transformation's packer mutex, so different
     transformations, and a transformation's feeder, are worked on in
     parallel while two packer runs for one never overlap.
+
+    Runs every 60 seconds. The schedule and whether the sweep runs are
+    defaults that the configuration is meant to override (DX-ADR-001, #830).
     """
 
     priority = Priority.BACKGROUND
     size = Size.SMALL
-    _enabled = _settings.enabled
-    default_schedule = IntervalSeconds(_settings.interval_seconds)
+    default_schedule = IntervalSeconds(60)
 
     async def execute(
         self,
@@ -143,6 +118,13 @@ class PackTransformationTask(BaseTask):
     priority = Priority.NORMAL
     size = Size.MEDIUM
     retry_policy = PackerRetryPolicy(base_delay_seconds=30, max_retries=3)
+
+    max_inputs_per_run: ClassVar[int] = 100_000
+    """Maximum number of inputs offered to the packer in one run.
+
+    Bounds a run's memory: about 200 bytes per input in the core, plus about
+    1 KB for each input the packer keeps.
+    """
 
     # Kept as a string: task arguments are serialised with msgpack, which
     # does not know UUIDs
@@ -213,7 +195,7 @@ class PackTransformationTask(BaseTask):
                 UUID(self.transformation_id),
                 transformation_db=transformation_db,
                 flush=self.flush,
-                max_inputs=_settings.max_inputs_per_invocation,
+                max_inputs=self.max_inputs_per_run,
             )
         except TransformationNotFoundError:
             logger.info(

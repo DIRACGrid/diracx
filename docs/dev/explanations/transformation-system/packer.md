@@ -15,7 +15,7 @@ A run commits in batches:
 
 1. The core loads the transformation. A transformation that is not `Active` is skipped.
 2. It resolves the plugin from the `diracx.transformation.packers` entry point named by `Packer`, and validates `PackerArgs` against the plugin's arguments model.
-3. It claims `Unassigned` inputs whose `DelayedUntil` has passed, with `SELECT ... FOR UPDATE SKIP LOCKED`, in pages of 1000 and up to `DIRACX_TASKS_PACKER_MAX_INPUTS_PER_INVOCATION`, and streams them to the plugin.
+3. It claims `Unassigned` inputs whose `DelayedUntil` has passed, with `SELECT ... FOR UPDATE SKIP LOCKED`, in pages of 1000 and up to 100,000 per run, and streams them to the plugin.
 4. It checks and applies each proposal the plugin yields, writing and committing parcels in batches. Each commit releases the row locks taken so far, so a long run does not hold up the feeder.
 5. Inputs the plugin did not use stay `Unassigned`; their row locks are released at the next commit.
 
@@ -84,11 +84,7 @@ DiracX ships one packer, `FixedSize`, which makes parcels of `group_size` inputs
 
 ## Configuration
 
-The tasks are configured with environment variables, listed in the [environment variables reference](../../../admin/reference/env-variables.md#packersettings):
-
-- `DIRACX_TASKS_PACKER_ENABLED` turns the periodic sweep on. It is off by default.
-- `DIRACX_TASKS_PACKER_INTERVAL_SECONDS` sets how often the sweep runs.
-- `DIRACX_TASKS_PACKER_MAX_INPUTS_PER_INVOCATION` caps the inputs offered to a packer in one run.
+The tasks have no settings of their own. The sweep runs every 60 seconds, and a run offers at most 100,000 inputs to the packer, which bounds its memory. Like any periodic task's, the sweep's schedule and whether it runs are defaults that the tasks configuration is meant to override, for all VOs or per VO (DX-ADR-001); the scheduler does not read that configuration yet ([#830](https://github.com/DIRACGrid/diracx/issues/830)).
 
 ## Current limitations
 
