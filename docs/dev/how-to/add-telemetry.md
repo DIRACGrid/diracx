@@ -31,10 +31,15 @@ The cheapest and often most useful instrumentation is to add attributes to the s
 ```python
 from opentelemetry import trace
 
+from diracx.logic.jobs.sandboxes import clean_sandboxes
 
-async def execute(self, job_db: JobDB, **kwargs):
-    job_ids = await job_db.get_jobs_to_kill()
-    trace.get_current_span().set_attribute("diracx.jobs.count", len(job_ids))
+
+async def execute(
+    self, sandbox_metadata_db: SandboxMetadataDB, settings: SandboxStoreSettings
+) -> int:
+    removed = await clean_sandboxes(sandbox_metadata_db, settings)
+    trace.get_current_span().set_attribute("diracx.sandboxes.removed", removed)
+    return removed
 ```
 
 Use the [semantic conventions](https://opentelemetry.io/docs/specs/semconv/) names when one exists, and prefix the others with `diracx.`.

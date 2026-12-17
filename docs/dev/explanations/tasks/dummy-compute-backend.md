@@ -16,7 +16,7 @@ Two tasks in `diracx.tasks.transformations` share the work:
 - `DummyComputeBackendMonitorTask` runs periodically. It claims a batch of `Unassigned` compute parcels, oldest first, and moves them to `Assigned` with `Backend = "dummy"`. After committing, it schedules one `DummyComputeBackendTask` per parcel, `runtime_seconds` later.
 - `DummyComputeBackendTask` moves its parcel from `Assigned` to `Done`, holding a mutex on the parcel.
 
-The transitions go through `diracx.logic.transformations.set_parcel_status`, which checks them against the state machine and applies the outcome to the inputs. In the database they are compare-and-set: only parcels still in the expected status move. Two monitors running at once, or a retried completion task, therefore never move a parcel twice.
+Each task calls one function of `diracx.logic.transformations`, `submit_to_dummy_backend` and `complete_on_dummy_backend`. The transitions go through `set_parcel_status`, which checks them against the state machine and applies the outcome to the inputs. In the database they are compare-and-set: only parcels still in the expected status move. Two monitors running at once, or a retried completion task, therefore never move a parcel twice.
 
 The settings are documented with the [environment variables](../../../admin/reference/env-variables.md), and [Run a task manually](../../../admin/how-to/tasks/run-task-manually.md) shows how to run both tasks by hand.
 

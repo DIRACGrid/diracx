@@ -2,7 +2,8 @@
 
 Demonstrates:
 - Access policy definition
-- Dependency injection for MyPilotDB
+- Dependency injection for MyPilotDB, passed to gubbins.logic
+- Translating a logic exception into an HTTP error
 - Two endpoints for manual interaction
 """
 
@@ -12,14 +13,18 @@ __all__ = ["MyPilotsAccessPolicy", "router"]
 
 from collections.abc import Callable
 from enum import StrEnum, auto
+from http import HTTPStatus
 from typing import Annotated
 
 from diracx.routers.access_policies import BaseAccessPolicy
 from diracx.routers.fastapi_classes import DiracxRouter
 from diracx.routers.utils.users import AuthorizedUserInfo
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 
 from gubbins.db.sql import MyPilotDB
+from gubbins.logic.my_pilots import PilotSubmissionError
+from gubbins.logic.my_pilots import get_pilot_summary as get_pilot_summary_bl
+from gubbins.logic.my_pilots import submit_pilot as submit_pilot_bl
 
 
 class ActionType(StrEnum):
@@ -77,9 +82,17 @@ async def submit_pilot(
 
     Returns:
         The ID of the new pilot submission, as ``{"pilot_id": ...}``.
+
+    Raises:
+        HTTPException: 503 if the compute element refused the pilot.
     """
     await check_permission(action=ActionType.CREATE)
-    pilot_id = await my_pilot_db.submit_pilot(ce_name)
+    try:
+        pilot_id = await submit_pilot_bl(my_pilot_db, ce_name)
+    except PilotSubmissionError as e:
+        raise HTTPException(
+            status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(e)
+        ) from e
     return {"pilot_id": pilot_id}
 
 
@@ -100,4 +113,4 @@ async def get_pilot_summary(
         The number of pilots for each status.
     """
     await check_permission(action=ActionType.READ)
-    return await my_pilot_db.get_pilot_summary()
+    return await get_pilot_summary_bl(my_pilot_db)

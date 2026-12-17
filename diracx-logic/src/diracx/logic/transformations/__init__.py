@@ -13,6 +13,7 @@ __all__ = [
     "StoredProcess",
     "check_submission",
     "compile_workgraph",
+    "complete_on_dummy_backend",
     "feed_transformation",
     "fixed_size_packer",
     "integer_feeder",
@@ -24,10 +25,15 @@ __all__ = [
     "set_parcel_status",
     "start_workgraph",
     "store_process",
+    "submit_to_dummy_backend",
     "submit_workgraph",
     "validate_plugin_args",
 ]
 
+from .dummy_compute_backend import (
+    complete_on_dummy_backend,
+    submit_to_dummy_backend,
+)
 from .feeders import IntegerFeederArgs, integer_feeder
 from .feeding import feed_transformation, list_feedable_transformation_ids
 from .packers import FixedSizePackerArgs, fixed_size_packer
