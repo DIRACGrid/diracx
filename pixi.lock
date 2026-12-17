@@ -26189,6 +26189,7 @@ packages:
   requires_dist:
   - diracx-logic
   - gubbins-db
+  - diracx-testing ; extra == 'testing'
   - types-cachetools ; extra == 'types'
   - types-python-dateutil ; extra == 'types'
   - types-pyyaml ; extra == 'types'
