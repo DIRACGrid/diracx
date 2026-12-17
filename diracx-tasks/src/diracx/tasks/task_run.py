@@ -19,7 +19,7 @@ import sys
 import traceback
 from contextlib import AsyncExitStack
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable, NoReturn
 
 from redis.asyncio import Redis
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from diracx.db.sql import TaskDB
 
     from .plumbing._redis_types import LockCoordinator
+    from .plumbing.base_task import BaseTask
 
 DEFAULT_REDIS_URL = "redis://localhost"
 _factory_settings = FactorySettings()
@@ -309,6 +310,30 @@ async def start_scheduler(redis_url: str) -> None:
             await scheduler.shutdown()
 
 
+def _exit_task_not_found(
+    entry_point: str, registry: dict[str, type[BaseTask]]
+) -> NoReturn:
+    """Explain why a task is not in the registry, and exit with status 1.
+
+    Args:
+        entry_point: Name of the task that was asked for.
+        registry: The tasks of the enabled systems.
+    """
+    from diracx.core.systems import system_env_name
+
+    from .plumbing.factory import load_task_registry
+
+    if entry_point in load_task_registry(include_disabled=True):
+        system = entry_point.split(":", 1)[0]
+        print(
+            f"Task {entry_point!r} belongs to the disabled system {system!r}, "
+            f"enabled with {system_env_name(system)}=true"
+        )
+    else:
+        print(f"Task {entry_point!r} not found. Available: {sorted(registry)}")
+    sys.exit(1)
+
+
 async def submit_task_cli(
     entry_point: str,
     args: Iterable[Any],
@@ -333,8 +358,7 @@ async def submit_task_cli(
 
     task_cls = registry.get(entry_point)
     if task_cls is None:
-        print(f"Task {entry_point!r} not found. Available: {sorted(registry)}")
-        sys.exit(1)
+        _exit_task_not_found(entry_point, registry)
 
     broker = RedisStreamBroker(url=redis_url)
     await broker.startup()
@@ -400,8 +424,7 @@ async def call_task(
 
     task_cls = registry.get(entry_point)
     if task_cls is None:
-        print(f"Task {entry_point!r} not found. Available: {sorted(registry)}")
-        sys.exit(1)
+        _exit_task_not_found(entry_point, registry)
 
     # Connect to Redis for lock acquisition
     redis: LockCoordinator = Redis.from_url(_factory_settings.tasks_redis_url)

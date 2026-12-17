@@ -423,10 +423,8 @@ def generate_helm_values(
         }
     )
 
-    diracx_settings["DIRACX_SERVICE_JOBS_ENABLED"] = "true"
-    # The transformations service needs DiracXTransformationDB, which DIRAC
-    # installations do not have: create it, then set this to "true"
-    diracx_settings["DIRACX_SERVICE_TRANSFORMATIONS_ENABLED"] = "false"
+    # The transformations system is disabled by default: it needs
+    # DiracXTransformationDB, which DIRAC installations do not have
     diracx_settings["DIRACX_SANDBOX_STORE_AUTO_CREATE_BUCKET"] = "true"
     output_file.write_text(yaml.safe_dump(helm_values))
     typer.echo(

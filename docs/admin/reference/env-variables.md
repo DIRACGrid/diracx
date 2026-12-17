@@ -38,46 +38,26 @@ The url for the redis server to manage tasks
 *Optional*, default value: \`\`
 Global prefix for OpenSearch database indices.
 
-### `ENABLED_SERVICES`
+### `ENABLED_SYSTEMS`
 
 *Optional*
-The following environment variables dictates which routers are enabled.
+The following environment variables dictate which systems are enabled.
 
-#### `DIRACX_SERVICE_AUTH_ENABLED`
+A disabled system's routes are not mounted, and its tasks are neither
+run by the workers nor scheduled, so the databases it uses need not be
+configured.
 
-*Optional*, default value: `True`
-
-Enable the AUTH router
-
-#### `DIRACX_SERVICE_CONFIG_ENABLED`
+#### `DIRACX_SYSTEM_RESOURCE_STATUS_ENABLED`
 
 *Optional*, default value: `True`
 
-Enable the CONFIG router
+Enable the resource-status system
 
-#### `DIRACX_SERVICE_HEALTH_ENABLED`
+#### `DIRACX_SYSTEM_TRANSFORMATIONS_ENABLED`
 
-*Optional*, default value: `True`
+*Optional*, default value: `False`
 
-Enable the HEALTH router
-
-#### `DIRACX_SERVICE_JOBS_ENABLED`
-
-*Optional*, default value: `True`
-
-Enable the JOBS router
-
-#### `DIRACX_SERVICE_PILOTS_ENABLED`
-
-*Optional*, default value: `True`
-
-Enable the PILOTS router
-
-#### `DIRACX_SERVICE_RESOURCE_STATUS_ENABLED`
-
-*Optional*, default value: `True`
-
-Enable the RESOURCE_STATUS router
+Enable the transformations system
 
 ### `OPENSEARCH_DBS`
 

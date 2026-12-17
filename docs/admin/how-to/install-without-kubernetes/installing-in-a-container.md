@@ -72,8 +72,6 @@ DIRACX_CONFIG_BACKEND_URL=git+file:///cs_store?revision=main
 DIRACX_DB_URL_JOBDB=mysql+aiomysql://YourUser:YourPassword@host.containers.internal:3306/JobDB
 # CA mounted in podman-compose.yaml
 DIRACX_OS_DB_JOBPARAMETERSDB={"hosts":"YourOpensearchUsername:YourOpensearchPwd@YourOpensearchServer:9200","use_ssl":true,"ca_certs":"/etc/opensearch-ca.pem"}
-# no S3 yet: disable the jobs router (the sandbox store settings must still be set)
-DIRACX_SERVICE_JOBS_ENABLED=false
 ```
 
 ### diracx-web.env

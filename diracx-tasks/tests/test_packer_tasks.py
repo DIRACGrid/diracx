@@ -23,7 +23,7 @@ from diracx.tasks.transformations import packer as packer_module
 
 
 def test_tasks_are_registered():
-    registry = load_task_registry()
+    registry = load_task_registry(include_disabled=True)
     assert registry["transformations:PackerSweepTask"] is PackerSweepTask
     assert registry["transformations:PackTransformationTask"] is PackTransformationTask
 

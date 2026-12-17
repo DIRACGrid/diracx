@@ -57,6 +57,10 @@ properties_module = "diracx.core.properties"
 config = "diracx.core.config.schema:Config"
 extension = "diracx"
 
+[project.entry-points."diracx.systems"]
+resource-status = "diracx.core.systems:RESOURCE_STATUS"
+transformations = "diracx.core.systems:TRANSFORMATIONS"
+
 [project.entry-points."diracx.core.resources"]
 find_compatible_platforms = "diracx.core.resources:find_compatible_platforms"
 

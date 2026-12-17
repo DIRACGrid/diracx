@@ -336,7 +336,7 @@ def schema_names(source_root: Path) -> tuple[set[str], set[str], set[str]]:
                 and isinstance(part.value, str)
                 and part.value.startswith("DIRACX_")
             }
-    if dynamic_prefixes != {"DIRACX_SERVICE_", "DIRACX_OS_DB_", "DIRACX_DB_URL_"}:
+    if dynamic_prefixes != {"DIRACX_OS_DB_", "DIRACX_DB_URL_"}:
         raise ValueError(f"DIRACX dynamic settings aliases changed: {dynamic_prefixes}")
     return names, required, dynamic_prefixes
 

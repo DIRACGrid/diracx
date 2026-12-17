@@ -47,6 +47,12 @@ from .config.sources import ConfigSourceUrl
 from .extensions import DiracEntryPoint, select_from_extension
 from .properties import SecurityProperty
 from .s3 import s3_bucket_exists
+from .systems import (
+    check_system_requirements,
+    discover_systems,
+    system_env_name,
+    system_name,
+)
 from .utils import dotenv_files_from_environment
 
 T = TypeVar("T")
@@ -548,8 +554,13 @@ class FactorySettings(ServiceSettingsBase):
     )
     """Global prefix for OpenSearch database indices."""
 
-    enabled_services: dict[str, bool] = Field(default_factory=dict)
-    """The following environment variables dictates which routers are enabled."""
+    enabled_systems: dict[str, bool] = Field(default_factory=dict)
+    """The following environment variables dictate which systems are enabled.
+
+    A disabled system's routes are not mounted, and its tasks are neither
+    run by the workers nor scheduled, so the databases it uses need not be
+    configured.
+    """
 
     opensearch_dbs: dict[str, str] = Field(default_factory=dict)
     """The following environment variables configure the OpenSearch database connections."""
@@ -599,35 +610,34 @@ class FactorySettings(ServiceSettingsBase):
                 raise NotImplementedError(f"Could not load dotenv file {env_file}")
         return data
 
-    @field_validator("enabled_services", mode="before")
+    @field_validator("enabled_systems", mode="before")
     @classmethod
-    def build_enabled_services(cls, value: Any) -> dict[str, bool]:
-        """Build enabled services from installed service entry points.
+    def build_enabled_systems(cls, value: Any) -> dict[str, bool]:
+        """Decide which of the installed systems are enabled.
 
         Args:
-            value: Explicit service enablement values.
+            value: Explicit values, which take precedence over the environment.
 
         Returns:
-            Service enablement values merged with environment settings.
-        """
-        enabled_services: dict[str, bool] = {
-            entry_point.name: True
-            for entry_point in select_from_extension(group=DiracEntryPoint.SERVICES)
-            if "well-known" not in entry_point.name
-        }
+            Whether each installed system is enabled, by name.
 
-        for service_name in enabled_services:
-            env_name = (
-                f"DIRACX_SERVICE_{service_name.upper().replace('-', '_')}_ENABLED"
-            )
-            if env_value := os.environ.get(env_name):
-                enabled_services[service_name] = TypeAdapter(bool).validate_python(
-                    env_value
-                )
+        Raises:
+            ValueError: If an enabled system requires one that is not enabled.
+        """
+        systems = discover_systems()
+        enabled_systems = {
+            name: system.enabled_by_default for name, system in systems.items()
+        }
+        for name in enabled_systems:
+            if env_value := os.environ.get(system_env_name(name)):
+                enabled_systems[name] = TypeAdapter(bool).validate_python(env_value)
 
         if isinstance(value, dict):
-            enabled_services.update(value)
-        return enabled_services
+            enabled_systems.update(
+                {system_name(name): enabled for name, enabled in value.items()}
+            )
+        check_system_requirements(enabled_systems, systems)
+        return enabled_systems
 
     @field_validator("opensearch_dbs", mode="before")
     @classmethod
