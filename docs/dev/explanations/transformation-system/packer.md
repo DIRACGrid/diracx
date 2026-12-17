@@ -9,17 +9,19 @@ One rule applies throughout: **plugins propose, the core writes.**
 
 ## How a packer run works
 
-`pack_transformation` runs a transformation's packer once. A run commits in batches:
+`PackerSweepTask` runs periodically and schedules one `PackTransformationTask` for each `Active` transformation. Each of those tasks holds a packer mutex on its transformation id, so two runs for one transformation never overlap while different transformations, and the transformation's own feeder, run in parallel. It also holds the shared side of the transformation's `status` reader-writer lock, as the feeder does. Code that changes the status is to take the exclusive side, so that a Pause waits for a run in progress to finish. Nothing takes the exclusive side yet: the first to take it will likely be the task that applies the operations the `Active` hooks return, such as a Pause ([#1241](https://github.com/DIRACGrid/diracx/issues/1241)), and `SharedRWLock` must first recover from a reader that crashed ([#1142](https://github.com/DIRACGrid/diracx/issues/1142)). Until then, a run that has started finishes even if the transformation is paused meanwhile, and the next run sees the new status and skips it.
+
+A run commits in batches:
 
 1. The core loads the transformation. A transformation that is not `Active` is skipped.
 2. It resolves the plugin from the `diracx.transformation.packers` entry point named by `Packer`, and validates `PackerArgs` against the plugin's arguments model.
-3. It claims `Unassigned` inputs whose `DelayedUntil` has passed, with `SELECT ... FOR UPDATE SKIP LOCKED`, in pages of 1000 and up to its `max_inputs` argument, and streams them to the plugin.
+3. It claims `Unassigned` inputs whose `DelayedUntil` has passed, with `SELECT ... FOR UPDATE SKIP LOCKED`, in pages of 1000 and up to 100,000 per run, and streams them to the plugin.
 4. It checks and applies each proposal the plugin yields, writing and committing parcels in batches. Each commit releases the row locks taken so far, so a long run does not hold up the feeder.
 5. Inputs the plugin did not use stay `Unassigned`; their row locks are released at the next commit.
 
-If anything fails, whether a check, the plugin or the database, only the batch in progress rolls back. Batches already committed stay, and the inputs of the failed batch stay `Unassigned`, so the next run carries on from there.
+If anything fails, whether a check, the plugin or the database, the task fails and only the batch in progress rolls back. Batches already committed stay, and the inputs of the failed batch stay `Unassigned`, so the next run carries on from there. A failure that would repeat on every attempt, such as a missing plugin, invalid `PackerArgs` or an invalid proposal, is not retried: it needs an operator. Other failures, such as an input that changed status under the run, are retried with exponential backoff. A transformation deleted after the sweep listed it is skipped.
 
-Runs for one transformation must not overlap, and the packer task holds a mutex to ensure it. Inputs the plugin holds back are locked only until the batch that claimed them commits, so an overlapping run could take them, and the first run would then fail when it writes them.
+The packer mutex is needed because inputs the plugin holds back are locked only until the batch that claimed them commits, so an overlapping run could take them, and the first run would then fail when it writes them.
 
 ## The plugin contract
 
@@ -80,8 +82,13 @@ A synchronous generator function is rejected when the packer is loaded: it could
 
 DiracX ships one packer, `FixedSize`, which makes parcels of `group_size` inputs in the order they are offered and holds back a smaller last group until the feeder is off or a flush is requested.
 
+## Configuration
+
+The tasks have no settings of their own. The sweep runs every 60 seconds, and a run offers at most 100,000 inputs to the packer, which bounds its memory. Like any periodic task's, the sweep's schedule and whether it runs are defaults that the tasks configuration is meant to override, for all VOs or per VO (DX-ADR-001); the scheduler does not read that configuration yet ([#830](https://github.com/DIRACGrid/diracx/issues/830)).
+
 ## Current limitations
 
 - `DataParcel` proposals and transformations of the Data kind raise `NotImplementedError`.
-- The journalled counters of DX-ADR-009 are not written yet, and `input_overview` is computed with a `GROUP BY` over `Inputs` ([#1085](https://github.com/DIRACGrid/diracx/issues/1085)).
+- The journalled counters of DX-ADR-009 are not written yet, and `input_overview` is computed with a `GROUP BY` over `Inputs` ([#1238](https://github.com/DIRACGrid/diracx/issues/1238)).
+- The sweep schedules a run for every `Active` transformation each time, even if one is still queued or running for it, so runs that outlast the sweep interval pile up as repeated lock contention ([#1413](https://github.com/DIRACGrid/diracx/issues/1413)).
 - Plugins receive only the arguments above. Injecting databases and settings into them, as DX-ADR-006 describes, is not implemented yet.

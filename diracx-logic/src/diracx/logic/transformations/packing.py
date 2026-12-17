@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import ValidationError
-from uuid_utils import uuid7
+from uuid_utils import UUID, uuid7
 
 from diracx.core.exceptions import ConfigurationError
 from diracx.core.hashing import hash_json
@@ -63,6 +63,22 @@ class _Batch:
 
     def __len__(self) -> int:
         return len(self.parcels) + len(self.problematic) + self.delays
+
+
+async def list_packable_transformation_ids(
+    *, transformation_db: TransformationDB
+) -> list[UUID]:
+    """Return the IDs of the transformations whose packer may run.
+
+    A transformation is packable when it is ``Active``.
+
+    Args:
+        transformation_db: Database, already in a transaction.
+
+    Returns:
+        The IDs of the packable transformations.
+    """
+    return await transformation_db.list_transformation_ids(TransformationStatus.ACTIVE)
 
 
 async def pack_transformation(
@@ -139,16 +155,17 @@ async def pack_transformation(
     async def claim() -> AsyncGenerator[PackerInput, None]:
         after = None
         while len(claimed) < max_inputs:
+            limit = min(CLAIM_BATCH_SIZE, max_inputs - len(claimed))
             page = await transformation_db.claim_unassigned_inputs(
                 transformation_id,
                 now=now,
                 after_input_id=after,
-                limit=min(CLAIM_BATCH_SIZE, max_inputs - len(claimed)),
+                limit=limit,
             )
             for packer_input in page:
                 claimed.add(packer_input.input_id)
                 yield packer_input
-            if len(page) < CLAIM_BATCH_SIZE:
+            if len(page) < limit:
                 return
             after = page[-1].input_id
 
