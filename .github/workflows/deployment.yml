@@ -73,12 +73,12 @@ jobs:
           fi
       # Two calls: within one call the PR step cannot see the draft the release
       # step just made, and would rebuild the release PR from the whole history.
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
         if: steps.pending.outputs.draft != 'true'
         with:
           skip-github-pull-request: true
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         if: steps.pending.outputs.draft != 'true' && steps.release.outputs.releases_created != 'true'
         with:
           skip-github-release: true
