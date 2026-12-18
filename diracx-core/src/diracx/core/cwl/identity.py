@@ -41,6 +41,14 @@ TOP_LEVEL_KEYS = frozenset({"$graph", "$namespaces", "cwlVersion"})
 # bound, a small document could nest enough of them to exhaust the stack of
 # whatever walks it.
 MAX_INLINE_DEPTH = 32
+# How deep a submitted document may nest, counted as MySQL's JSON_DEPTH
+# counts it. Every stored row (a Processes row, a StrippedSpec) is the
+# document or a part of it, so none nests deeper, and the bound is below what
+# the databases refuse: MariaDB checks that a JSON column is valid JSON, which
+# fails from 32 levels deep, and MySQL's JSON type refuses more than 100.
+# Real processes nest about 10 deep. It also bounds every walk over the
+# document, so none of them can exhaust the stack.
+MAX_JSON_DEPTH = 30
 
 
 class NotSelfContainedError(ValueError):
@@ -94,20 +102,41 @@ def check_self_contained(document: dict[str, Any]) -> None:
             a ``File`` or ``Directory`` given by ``path`` or ``location``,
             which ``cwltool --pack`` writes as the submitter's absolute path
             or keeps as a URL, instead of inline ``contents`` or ``listing``.
-        ValueError: If it is not a CWL v1.2 document, or a process in it
-            declares another version; if it does not have the shape of a
+        ValueError: If it is nested more than :data:`MAX_JSON_DEPTH` levels
+            deep; if it is not a CWL v1.2 document, or a process in it
+            declares another version; or if it does not have the shape of a
             packed document: ``$graph`` is not a list of processes,
             ``$namespaces`` is not a map, or ``steps`` are not a list or map
-            of objects; or if it is nested too deeply to be read, inline
-            ``run`` bodies more than :data:`MAX_INLINE_DEPTH` deep.
+            of objects.
     """
-    try:
-        problems = _problems(document)
-    except RecursionError:
-        # Whatever is nested, nothing below could walk it either
-        raise ValueError("the document is nested too deeply to be read") from None
+    depth = json_depth(document)
+    if depth > MAX_JSON_DEPTH:
+        raise ValueError(
+            f"the document is nested {depth} levels deep, more than the "
+            f"{MAX_JSON_DEPTH} accepted"
+        )
+    problems = _problems(document)
     if problems:
         raise NotSelfContainedError("; ".join(problems))
+
+
+def json_depth(value: Any) -> int:
+    """How deep a JSON value nests, as MySQL's ``JSON_DEPTH`` counts it.
+
+    A scalar, or an empty array or object, is 1 deep; an array or object is
+    one deeper than its deepest member. Walks without recursing, so any value
+    can be measured.
+    """
+    deepest = 0
+    stack = [(value, 1)]
+    while stack:
+        value, depth = stack.pop()
+        deepest = max(deepest, depth)
+        if isinstance(value, dict):
+            stack.extend((member, depth + 1) for member in value.values())
+        elif isinstance(value, list):
+            stack.extend((member, depth + 1) for member in value)
+    return deepest
 
 
 def _problems(document: dict[str, Any]) -> list[str]:

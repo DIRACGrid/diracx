@@ -23,9 +23,11 @@ from diracx.core.cwl import (
 )
 from diracx.core.cwl.identity import (
     MAX_INLINE_DEPTH,
+    MAX_JSON_DEPTH,
     _dollar_keys,
     _file_literals,
     _runs,
+    json_depth,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mc-simulation.packed.json"
@@ -540,18 +542,74 @@ def test_documents_without_the_shape_of_a_packed_one_are_refused(document, messa
         check_self_contained(document)
 
 
-def test_inline_bodies_nest_to_a_bound():
+def test_inline_bodies_count_towards_the_depth_bound():
+    # Each inline body is three levels below the one running it (steps, the
+    # step, run), so the depth bound is reached before MAX_INLINE_DEPTH
     def nested(depth: int) -> dict:
         process = tool()
         for _ in range(depth):
             process = workflow(process)
         return {**process, "cwlVersion": "v1.2"}
 
-    check_self_contained(nested(MAX_INLINE_DEPTH))
-    assert entry_identity(nested(MAX_INLINE_DEPTH))
+    check_self_contained(nested(3))
+    assert entry_identity(nested(3))
     for depth in (MAX_INLINE_DEPTH + 1, 5000):
-        with pytest.raises(ValueError, match="#main: inline processes are nested"):
+        with pytest.raises(ValueError, match="levels deep, more than the 30"):
             check_self_contained(nested(depth))
+
+
+@pytest.mark.parametrize(
+    "value, depth",
+    [
+        (1, 1),
+        ("x", 1),
+        (None, 1),
+        ([], 1),
+        ({}, 1),
+        ([1], 2),
+        ({"a": 1}, 2),
+        ({"a": {}}, 2),
+        ({"a": [1]}, 3),
+        ([[], [[1]], 2], 4),
+    ],
+)
+def test_json_depth_is_counted_as_mysql_counts_it(value, depth):
+    # MySQL's JSON_DEPTH, which its JSON type refuses beyond 100; MariaDB's
+    # json_valid fails from 32
+    assert json_depth(value) == depth
+
+
+def test_json_depth_does_not_recurse():
+    value: object = "x"
+    for _ in range(100_000):
+        value = [value]
+    assert json_depth(value) == 100_001
+
+
+def nested_to(depth: int) -> dict:
+    """A tool nested exactly ``depth`` levels deep, through an input default."""
+    default: dict = {}
+    # The default is three levels down: the tool, its inputs, the input
+    for _ in range(depth - 4):
+        default = {"a": default}
+    document = {**tool(), "inputs": [{"id": "#main/x", "default": default}]}
+    assert json_depth(document) == depth
+    return document
+
+
+def test_a_document_nested_to_the_bound_is_accepted():
+    check_self_contained(nested_to(MAX_JSON_DEPTH))
+    assert entry_identity(nested_to(MAX_JSON_DEPTH))
+
+
+@pytest.mark.parametrize("depth", [MAX_JSON_DEPTH + 1, 5000])
+def test_a_document_nested_deeper_than_the_bound_is_refused(depth):
+    # Before what the databases refuse, the same on every backend
+    with pytest.raises(
+        ValueError,
+        match=f"the document is nested {depth} levels deep, more than the 30 accepted",
+    ):
+        check_self_contained(nested_to(depth))
 
 
 @pytest.mark.parametrize("wrap", [lambda v: [v], lambda v: {"a": v}], ids=["[]", "{}"])
@@ -563,7 +621,7 @@ def test_a_document_nested_too_deeply_to_be_read_is_refused(wrap):
         {**tool(), "arguments": [value]},
         {"cwlVersion": "v1.2", "$graph": [value]},
     ):
-        with pytest.raises(ValueError, match="nested too deeply to be read"):
+        with pytest.raises(ValueError, match="levels deep, more than the 30"):
             check_self_contained(document)
 
 

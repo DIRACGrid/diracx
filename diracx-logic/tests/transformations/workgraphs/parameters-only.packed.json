@@ -1,0 +1,41 @@
+{
+  "class": "Workflow",
+  "inputs": [
+    {
+      "type": "string",
+      "id": "#main/message"
+    }
+  ],
+  "steps": [
+    {
+      "run": {
+        "class": "CommandLineTool",
+        "baseCommand": "echo",
+        "inputs": [
+          {
+            "type": "string",
+            "inputBinding": {
+              "position": 1
+            },
+            "id": "#main/echo/run/message"
+          }
+        ],
+        "outputs": []
+      },
+      "in": [
+        {
+          "source": "#main/message",
+          "id": "#main/echo/message"
+        }
+      ],
+      "out": [],
+      "id": "#main/echo"
+    }
+  ],
+  "id": "#main",
+  "outputs": [],
+  "cwlVersion": "v1.2",
+  "$namespaces": {
+    "dirac": "https://diracgrid.org/cwl#"
+  }
+}
