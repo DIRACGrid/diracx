@@ -222,23 +222,6 @@ class InputData(JobDBBase):
     status: Mapped[str32] = mapped_column("Status", default="AprioriGood")
 
 
-class JobParameters(JobDBBase):
-    """Additional parameter values associated with jobs.
-
-    Attributes:
-        job_id: Identifier of the job.
-        name: Parameter name.
-        value: Parameter value stored as text.
-    """
-
-    __tablename__ = "JobParameters"
-    job_id: Mapped[int] = mapped_column(
-        "JobID", ForeignKey("Jobs.JobID", ondelete="CASCADE"), primary_key=True
-    )
-    name: Mapped[str100] = mapped_column("Name", primary_key=True)
-    value: Mapped[str] = mapped_column("Value", Text)
-
-
 class OptimizerParameters(JobDBBase):
     """Optimizer parameter values associated with jobs.
 
