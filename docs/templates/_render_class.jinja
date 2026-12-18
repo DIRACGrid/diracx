@@ -104,11 +104,11 @@ Available classes: {{ classes.keys() | map(attribute='__name__') | list | join('
 {% endif %}
 
   {# Special handling for dynamic map-like fields #}
-  {% if field_name in ('enabled_services', 'opensearch_dbs', 'sql_dbs') %}
+  {% if field_name in ('enabled_systems', 'opensearch_dbs', 'sql_dbs') %}
     {% set nested_model = field_info.annotation %}
     {% set fallback_entries = none %}
-    {% if field_name == 'enabled_services' and factory_enabled_services is defined %}
-      {% set fallback_entries = factory_enabled_services %}
+    {% if field_name == 'enabled_systems' and factory_enabled_systems is defined %}
+      {% set fallback_entries = factory_enabled_systems %}
     {% elif field_name == 'opensearch_dbs' and factory_opensearch_dbs is defined %}
       {% set fallback_entries = factory_opensearch_dbs %}
     {% elif field_name == 'sql_dbs' and factory_sql_dbs is defined %}

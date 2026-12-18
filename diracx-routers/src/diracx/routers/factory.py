@@ -35,6 +35,7 @@ from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.logs import configure_logging
 from diracx.core.settings import FactorySettings, ServiceSettingsBase
 from diracx.core.sources import AsyncCacheableSource
+from diracx.core.systems import system_name as service_system
 from diracx.db.exceptions import DBUnavailableError
 from diracx.db.os.utils import BaseOSDB
 from diracx.db.sql.utils import BaseSQLDB
@@ -357,8 +358,9 @@ def create_app() -> DiracFastAPI:
     """Load enabled services and settings, then create the application.
 
     Settings can be loaded from dotenv files named by ``DIRACX_SERVICE_DOTENV``
-    and its numbered variants. Services are discovered through entry points;
-    ``DIRACX_SERVICE_<name>_ENABLED=false`` disables a service.
+    and its numbered variants. Services are discovered through entry points,
+    and mounted unless they belong to a disabled system
+    (``DIRACX_SYSTEM_<name>_ENABLED``, see `diracx.core.systems`).
 
     The required settings classes and access-policy implementations are
     discovered from the enabled service routers before the application is
@@ -376,7 +378,9 @@ def create_app() -> DiracFastAPI:
     settings_classes = set()
     factory_settings = FactorySettings()
     for entry_point in select_from_extension(group=DiracEntryPoint.SERVICES):
-        enabled = factory_settings.enabled_services.get(entry_point.name, True)
+        enabled = factory_settings.enabled_systems.get(
+            service_system(entry_point.name), True
+        )
         logger.debug("Found service %r: enabled=%s", entry_point, enabled)
         if not enabled:
             continue
@@ -385,6 +389,12 @@ def create_app() -> DiracFastAPI:
         dependencies = set(find_dependents(router, ServiceSettingsBase))
         logger.debug("Found dependencies for %r: enabled=%s", entry_point, dependencies)
         settings_classes |= dependencies
+
+    logger.info(
+        "Enabled systems: %s; disabled systems: %s",
+        sorted(n for n, e in factory_settings.enabled_systems.items() if e),
+        sorted(n for n, e in factory_settings.enabled_systems.items() if not e),
+    )
 
     # Load settings classes required by the routers
     all_service_settings = [settings_class() for settings_class in settings_classes]

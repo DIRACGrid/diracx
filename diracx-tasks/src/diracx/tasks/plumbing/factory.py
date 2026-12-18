@@ -17,6 +17,7 @@ from fastapi.dependencies.utils import get_dependant
 
 from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.settings import FactorySettings
+from diracx.core.systems import system_name
 
 from ._redis_types import LockCoordinator
 from .base_task import BaseTask
@@ -176,20 +177,26 @@ def wrap_task(cls: type[BaseTask]) -> Callable[..., Any]:
 
 def load_task_registry(
     groups: list[str] | None = None,
+    *,
+    include_disabled: bool = False,
 ) -> dict[str, type[BaseTask]]:
     """Load task classes from entry points.
 
     Entry points are in groups like ``diracx.tasks.transformations``,
-    ``diracx.tasks.jobs``, etc.
+    ``diracx.tasks.jobs``, etc. When the last part of the group names a
+    system, the tasks are left out if that system is disabled (see
+    `diracx.core.systems`).
 
     Args:
         groups: Entry point groups to load; all ``diracx.tasks.*`` groups if
             omitted.
+        include_disabled: Also load the tasks of disabled systems.
 
     Returns:
         A dict of ``"group:ClassName" -> TaskClass``.
     """
     registry: dict[str, type[BaseTask]] = {}
+    enabled_systems = FactorySettings().enabled_systems
 
     if groups is None:
         # Discover all diracx.tasks.* groups, skipping the non-task groups
@@ -203,6 +210,9 @@ def load_task_registry(
 
     for group in groups:
         key = group.rsplit(".", 1)[-1]  # e.g. "transformations"
+        if not include_disabled and not enabled_systems.get(system_name(key), True):
+            logger.info("Not loading the tasks of the disabled system %r", key)
+            continue
         for ep in select_from_extension(group=group):
             task_cls: type[BaseTask] = ep.load()
             task_name = f"{key}:{task_cls.__name__}"

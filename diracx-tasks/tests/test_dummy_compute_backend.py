@@ -79,6 +79,7 @@ def get_scheduler_state(feature_env: dict[str, str]) -> dict:
     env.pop(FEATURE_ENABLED_ENV, None)
     env.pop(FEATURE_INTERVAL_ENV, None)
     env.update(feature_env)
+    env["DIRACX_SYSTEM_TRANSFORMATIONS_ENABLED"] = "true"
     result = subprocess.run(
         [sys.executable, "-c", SCHEDULER_STATE_SCRIPT],
         check=True,
