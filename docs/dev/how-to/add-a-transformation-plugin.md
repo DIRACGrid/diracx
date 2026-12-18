@@ -110,6 +110,39 @@ Keep branching on `scouting` minimal, so that what runs during scouting stays re
 
 DiracX ships a simpler feeder of this kind, `Integer`, in `diracx-logic/src/diracx/logic/transformations/feeders/integer.py`: it issues seeds up to `max_count` and ignores `scouting`.
 
+#### Use the Gubbins Static feeder
+
+With the Gubbins extension installed, select `Static` on a workflow input that
+feeds a transformation step. Use the expanded hint key shown below in the
+packed workgraph submitted to DiracX. The feeder is registered under
+`diracx.transformation.feeders` in
+`extensions/gubbins/gubbins-logic/pyproject.toml`.
+
+```yaml
+inputs:
+  source:
+    type: string
+    https://diracgrid.org/cwl#Feeder:
+      name: Static
+      args:
+        items: [dataset-A, dataset-B]
+```
+
+In the consuming step, wire its input to `source`, for example with
+`in: {item: source}`. Each identifier yields an input with descriptor
+`{"item": "<identifier>"}`. The identifiers must be nonblank and unique.
+
+The feeder starts from an empty bookmark and saves `next_index` every 1,000
+items and after the last item. The bookmark also stores `items_sha256`, the
+SHA-256 of the ordered list serialized as compact, ASCII-escaped JSON in UTF-8.
+A restart resumes at `next_index`. If the configured list or its order has
+changed since the bookmark was saved, the feeder run fails with
+`InvalidFeederStateError`. The core deduplicates inputs replayed after an
+interrupted run.
+An empty list or a bookmark at the end signals exhaustion immediately without
+writing a new bookmark. Scouting uses the same proposals as a full run. The
+current materializer invokes feeders with `scouting=False`.
+
 ### Write a packer
 
 A packer is offered the transformation's claimed `Unassigned` inputs as an async iterator of `PackerInput`, and yields:
