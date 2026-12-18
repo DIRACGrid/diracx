@@ -1,0 +1,27 @@
+{
+  "#main": {
+    "Workgraph": {
+      "schema_version": "1.0",
+      "type": "MCSimulation"
+    }
+  },
+  "#main/events": {
+    "Feeder": {
+      "name": "Seeds",
+      "args": {
+        "target_events": 600000,
+        "events_per_seed": 1000
+      }
+    }
+  },
+  "#main/MCSimulation": {
+    "Transformation": {
+      "packer": {
+        "name": "FixedSize",
+        "args": {
+          "group_size": 1
+        }
+      }
+    }
+  }
+}

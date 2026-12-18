@@ -1,0 +1,32 @@
+{
+  "#main": {
+    "Workgraph": {
+      "schema_version": "1.0",
+      "type": "Sprucing"
+    }
+  },
+  "#main/raw-data": {
+    "Feeder": {
+      "name": "LHCbBookkeeping",
+      "args": {
+        "configName": "LHCb",
+        "configVersion": "Collision26",
+        "fileType": "RAW"
+      }
+    }
+  },
+  "#main/sprucing": {
+    "Transformation": {
+      "packer": {
+        "name": "FixedSize",
+        "args": {
+          "group_size": 2
+        }
+      },
+      "requirements_template": {
+        "priority": 2,
+        "output_se": "CERN-BUFFER"
+      }
+    }
+  }
+}
