@@ -6,6 +6,7 @@ __all__ = [
     "AuthSettings",
     "DevelopmentSettings",
     "FactorySettings",
+    "FernetKey",
     "LocalFileUrl",
     "LoggingSettings",
     "OTELSettings",
@@ -121,13 +122,16 @@ TokenSigningKeyStore = Annotated[
 
 
 class FernetKey(SecretStr):
-    """Secret string wrapper containing a Fernet encryption key."""
+    """Secret string wrapper containing a URL-safe base64 Fernet encryption key."""
 
     fernet: Fernet
 
     def __init__(self, data: str):
         super().__init__(data)
-        self.fernet = Fernet(self.get_secret_value())
+        secret_value = self.get_secret_value()
+        if "+" in secret_value or "/" in secret_value:
+            raise ValueError("Fernet key must be 32 url-safe base64-encoded bytes.")
+        self.fernet = Fernet(secret_value)
 
 
 def _apply_default_scheme(value: str) -> str:
@@ -259,7 +263,7 @@ class AuthSettings(ServiceSettingsBase):
     """Encryption key used to encrypt/decrypt the state parameter passed to the IAM.
 
     This key ensures the integrity and confidentiality of state information
-    during OAuth2 flows. Must be a valid Fernet key.
+    during OAuth2 flows. Must be a valid URL-safe base64-encoded Fernet key.
     """
 
     token_issuer: str

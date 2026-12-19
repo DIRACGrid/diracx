@@ -27,7 +27,7 @@ tmp_dir=$(mktemp -d)
 echo "Using temp dir: ${tmp_dir}"
 mkdir -p "${tmp_dir}/keystore" "${tmp_dir}/cs_store/" "${tmp_dir}/seaweedfs" "${tmp_dir}/logs"
 
-state_key="$(head -c 32 /dev/urandom | base64)"
+state_key="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')"
 
 function log_prefix() {
   local prefix=$1

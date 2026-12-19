@@ -224,7 +224,7 @@ and before they are deleted. Default: 60 minutes.
 Encryption key used to encrypt/decrypt the state parameter passed to the IAM.
 
 This key ensures the integrity and confidentiality of state information
-during OAuth2 flows. Must be a valid Fernet key.
+during OAuth2 flows. Must be a valid URL-safe base64-encoded Fernet key.
 
 ### `DIRACX_SERVICE_AUTH_TOKEN_ISSUER`
 

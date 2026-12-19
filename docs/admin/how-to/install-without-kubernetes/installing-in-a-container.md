@@ -39,7 +39,7 @@ At this point you need to have created the `DiracXAuthDB` and the `jwks.json` (s
 Now you need two further keys:
 
 `DIRACX_SERVICE_AUTH_STATE_KEY`: Please see also [env-variables/diracx_service_auth_state_key](../../reference/env-variables.md#diracx_service_auth_state_key) and [dynamic-secrets-diracx-dynamic-secrets](../../explanations/chart-structure.md#dynamic-secrets-diracx-dynamic-secrets)
-To generate the key we follow diracx/run_local.sh: `state_key="$(head -c 32 /dev/urandom | base64)"`
+To generate the key we follow diracx/run_local.sh: `state_key="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')"`
 
 `DIRACX_LEGACY_EXCHANGE_HASHED_API_KEY`:
 This is adapted from ["generating a legacy exchange api key"] (connect.md) ("generating a legacy exchange api key") goes into dirac.cfg (as diracx:legacy...) and into diracx.env as a hash, but the gist of it is, the shared secret allows dirac and diracx to communicate.
