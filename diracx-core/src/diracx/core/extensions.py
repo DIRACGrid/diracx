@@ -45,6 +45,7 @@ class DiracEntryPoint(StrEnum):
     MIN_CLIENT_VERSION = "diracx.routers.min-client-version"
     RESOURCES = "diracx.core.resources"
     SERVICES = "diracx.routers.services"
+    SYSTEMS = "diracx.systems"
     LOCK_OBJECT_TYPES = "diracx.tasks.lock-object-types"
     FEEDERS = "diracx.transformation.feeders"
     PACKERS = "diracx.transformation.packers"

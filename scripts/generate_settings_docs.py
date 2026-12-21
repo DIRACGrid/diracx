@@ -31,6 +31,7 @@ from settings_doc.template_functions import JINJA_ENV_GLOBALS
 
 from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.settings import ServiceSettingsBase
+from diracx.core.systems import discover_systems, system_env_name
 
 
 def sync_builtin_template(docs_dir: Path) -> None:
@@ -233,17 +234,13 @@ def generate_all_templates(
 
     classes = {cls: list(cls.model_fields.values()) for cls in settings}
 
-    factory_enabled_services = [
+    factory_enabled_systems = [
         {
-            "env_name": f"DIRACX_SERVICE_{entry_point.name.upper().replace('-', '_')}_ENABLED",
-            "description": f"Enable the {entry_point.name.upper().replace('-', '_')} router",
-            "default": "True",
+            "env_name": system_env_name(name),
+            "description": f"Enable the {name} system",
+            "default": str(system.enabled_by_default),
         }
-        for entry_point in sorted(
-            select_from_extension(group=DiracEntryPoint.SERVICES),
-            key=lambda entry: entry.name,
-        )
-        if "well-known" not in entry_point.name
+        for name, system in sorted(discover_systems().items())
     ]
 
     factory_opensearch_dbs = [
@@ -287,7 +284,7 @@ def generate_all_templates(
             "fields": fields,
             "classes": classes,
             "all_classes": settings,
-            "factory_enabled_services": factory_enabled_services,
+            "factory_enabled_systems": factory_enabled_systems,
             "factory_opensearch_dbs": factory_opensearch_dbs,
             "factory_sql_dbs": factory_sql_dbs,
         }
