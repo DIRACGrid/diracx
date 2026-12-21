@@ -565,17 +565,17 @@ class FactorySettings(ServiceSettingsBase):
     opensearch_dbs: dict[str, str] = Field(default_factory=dict)
     """The following environment variables configure the OpenSearch database connections.
 
-    A database needs them only if an enabled router or an installed task uses it:
-    the API server and the tasks worker refuse to start otherwise, and list the
-    variables to set.
+    A database needs them only if an enabled router, or a task of an enabled
+    system, uses it: the API server and the tasks worker refuse to start
+    otherwise, and list the variables to set.
     """
 
     sql_dbs: dict[str, str] = Field(default_factory=dict)
     """The following environment variables configure the SQL database connections.
 
-    A database needs a URL only if an enabled router or an installed task uses it:
-    the API server and the tasks worker refuse to start otherwise, and list the
-    variables to set.
+    A database needs a URL only if an enabled router, or a task of an enabled
+    system, uses it: the API server and the tasks worker refuse to start
+    otherwise, and list the variables to set.
     """
 
     @staticmethod
