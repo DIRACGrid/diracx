@@ -91,7 +91,8 @@ async def pack_transformation(
     """Run a transformation's packer once and apply what it proposes.
 
     Each batch of proposals is written in its own transaction (DX-ADR-006),
-    opened here: a batch that fails is rolled back, the ones before it stay.
+    opened here at ``READ COMMITTED``, so that locking reads and writes take
+    no gap locks: a batch that fails is rolled back, the ones before it stay.
 
     Runs for one transformation must not overlap; the packer task holds a
     mutex for this. Inputs the packer holds back are locked only until the
@@ -122,6 +123,7 @@ async def pack_transformation(
         TransformationNotFoundError: If the transformation does not exist.
     """
     async with transformation_db:
+        await transformation_db.use_read_committed()
         transformation = await transformation_db.get_transformation(transformation_id)
         if transformation["status"] != TransformationStatus.ACTIVE:
             return PackingSummary(skipped=True)
@@ -251,9 +253,12 @@ async def pack_transformation(
     while not finished:
         # One transaction per batch: leaving the block commits it, which also
         # releases the row locks claimed so far, or rolls it back on an error.
+        # It runs at READ COMMITTED, set before its first statement, which is
+        # the last point at which the isolation level can still be changed.
         # Breaking out of the loop leaves the packer paused, and the next batch
         # resumes it where it stopped.
         async with transformation_db:
+            await transformation_db.use_read_committed()
             batch = _Batch()
             finished = True
             async for proposal in proposals:
