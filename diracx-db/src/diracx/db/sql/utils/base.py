@@ -29,6 +29,7 @@ from diracx.core.models import (
     SortSpec,
     VectorSearchOperator,
 )
+from diracx.core.models.types import AnyUUID
 from diracx.core.settings import (
     DEFAULT_SQL_DB_MAX_OVERFLOW,
     DEFAULT_SQL_DB_POOL_SIZE,
@@ -690,7 +691,7 @@ def apply_sort_constraints(table, stmt, sorts):
     return stmt
 
 
-def uuid7_to_datetime(uuid: UUID | StdUUID | str) -> datetime:
+def uuid7_to_datetime(uuid: AnyUUID | str) -> datetime:
     """Convert a UUIDv7 timestamp to a UTC datetime.
 
     Args:

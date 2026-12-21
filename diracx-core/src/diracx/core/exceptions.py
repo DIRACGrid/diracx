@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
-from uuid import UUID
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from diracx.core.models.types import AnyUUID
 
 __all__ = [
     "AuthorizationError",
@@ -206,7 +208,7 @@ class TransformationNotFoundError(DiracError):
         transformation_id: Identifier of the missing transformation.
     """
 
-    def __init__(self, transformation_id: UUID, detail: str = ""):
+    def __init__(self, transformation_id: AnyUUID, detail: str = ""):
         self.transformation_id = transformation_id
         super().__init__(
             f"Transformation {transformation_id} not found"
@@ -221,7 +223,7 @@ class WorkgraphNotFoundError(DiracError):
         workgraph_id: Identifier of the missing workgraph.
     """
 
-    def __init__(self, workgraph_id: UUID):
+    def __init__(self, workgraph_id: AnyUUID):
         self.workgraph_id = workgraph_id
         super().__init__(f"Workgraph {workgraph_id} not found")
 
@@ -233,7 +235,7 @@ class InputStatusConflictError(DiracError):
         transformation_id: Transformation the inputs belong to.
     """
 
-    def __init__(self, transformation_id: UUID, detail: str = ""):
+    def __init__(self, transformation_id: AnyUUID, detail: str = ""):
         self.transformation_id = transformation_id
         super().__init__(
             f"Inputs of transformation {transformation_id} changed status"
