@@ -112,25 +112,13 @@ DiracX ships a simpler feeder of this kind, `Integer`, in `diracx-logic/src/dira
 
 #### Use the Gubbins Static feeder
 
-With the Gubbins extension installed, select `Static` on a workflow input that
-feeds a transformation step. Use the expanded hint key shown below in the
-packed workgraph submitted to DiracX. The feeder is registered under
+With the Gubbins extension installed, select the feeder by its bare
+entry-point name, `Static`. The feeder is registered under
 `diracx.transformation.feeders` in
-`extensions/gubbins/gubbins-logic/pyproject.toml`.
-
-```yaml
-inputs:
-  source:
-    type: string
-    https://diracgrid.org/cwl#Feeder:
-      name: Static
-      args:
-        items: [dataset-A, dataset-B]
-```
-
-In the consuming step, wire its input to `source`, for example with
-`in: {item: source}`. Each identifier yields an input with descriptor
-`{"item": "<identifier>"}`. The identifiers must be nonblank and unique.
+`extensions/gubbins/gubbins-logic/pyproject.toml`. Pass an ordered list of
+nonblank, unique identifiers as `items`, for example
+`{"items": ["dataset-A", "dataset-B"]}`. Each identifier yields an input with
+descriptor `{"item": "<identifier>"}`.
 
 The feeder starts from an empty bookmark and saves `next_index` every 1,000
 items and after the last item. The bookmark also stores `items_sha256`, the

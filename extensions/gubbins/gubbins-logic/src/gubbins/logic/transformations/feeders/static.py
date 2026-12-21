@@ -65,6 +65,7 @@ async def static_feeder(
                 feeder_state, "expected 'next_index' and 'items_sha256'"
             )
         cursor = feeder_state["next_index"]
+        # bool is a subclass of int, so reject JSON booleans explicitly.
         if (
             not isinstance(cursor, int)
             or isinstance(cursor, bool)

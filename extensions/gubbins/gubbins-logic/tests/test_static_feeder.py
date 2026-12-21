@@ -11,21 +11,21 @@ from diracx.core.models.transformation import (
     InputStatus,
     NoMoreFeederInputs,
     SetFeederState,
+    TransformationKind,
     TransformationStatus,
 )
 from diracx.db.sql import TransformationDB
-from diracx.db.sql.transformation.schema import Inputs
+from diracx.db.sql.transformation.schema import Inputs, Ownership, Transformations
 from diracx.logic.transformations import (
     FEEDER_KIND,
     feed_transformation,
     load_plugin,
-    start_workgraph,
-    submit_workgraph,
     validate_plugin_args,
 )
 from diracx.testing.sqldb import SQLITE_MEMORY_URL, sql_db_with_schema
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import insert, select
+from uuid_utils import uuid7
 
 from gubbins.logic.transformations import StaticFeederArgs, static_feeder
 from gubbins.logic.transformations.feeders import static
@@ -174,47 +174,29 @@ def test_static_feeder_is_registered():
 
 @pytest.fixture
 async def static_transformation():
-    """Submit and start a minimal workgraph that selects the installed feeder."""
-    namespace = "https://diracgrid.org/cwl#"
-    document = {
-        "cwlVersion": "v1.2",
-        "class": "Workflow",
-        "$namespaces": {"dirac": namespace},
-        "hints": {f"{namespace}Workgraph": {"schema_version": "1.0", "type": "Test"}},
-        "inputs": {
-            "source": {
-                "type": "string",
-                f"{namespace}Feeder": {"name": "Static", "args": {"items": ITEMS}},
-            }
-        },
-        "steps": {
-            "echo": {
-                "hints": {
-                    f"{namespace}Transformation": {"packer": {"name": "Trivial"}}
-                },
-                "run": {
-                    "class": "CommandLineTool",
-                    "baseCommand": "echo",
-                    "inputs": {
-                        "item": {"type": "string", "inputBinding": {"position": 1}}
-                    },
-                    "outputs": [],
-                },
-                "in": {"item": "source"},
-                "out": [],
-            }
-        },
-        "outputs": [],
-    }
+    """Insert a standalone active transformation that selects Static."""
+    ownership_id, transformation_id = uuid7(), uuid7()
     async with sql_db_with_schema(TransformationDB(SQLITE_MEMORY_URL)) as db:
         async with db:
-            result = await submit_workgraph(
-                document, transformation_db=db, vo="test", sub="static-feeder-owner"
+            await db.conn.execute(
+                insert(Ownership).values(
+                    ownership_id=ownership_id, vo="test", sub="static-feeder-owner"
+                )
             )
-            await start_workgraph(
-                result.workgraph_id, transformation_db=db, author="static-feeder-owner"
+            await db.conn.execute(
+                insert(Transformations).values(
+                    transformation_id=transformation_id,
+                    ownership_id=ownership_id,
+                    type="Test",
+                    kind=TransformationKind.COMPUTE,
+                    status=TransformationStatus.ACTIVE,
+                    feeder="Static",
+                    feeder_args={"items": ITEMS},
+                    feeder_enabled=True,
+                    packer="Trivial",
+                )
             )
-        yield db, result.transformation_id
+        yield db, transformation_id
 
 
 async def _materialized_inputs(db, transformation_id):
