@@ -8,14 +8,13 @@ step and maps its hints to the columns of DX-ADR-004, :func:`submit_workgraph`
 stores the rows ``New``, and :func:`start_workgraph` moves the workgraph and
 its transformation to ``Active``, which is when the feeder starts.
 
-The document is the one ``cwltool --pack`` makes: a ``$graph`` whose ``#main``
-entry is the workgraph, its step's ``run`` naming another entry (``#gauss``)
-or holding an inline body, and ``dirac:`` names written as full IRIs. It must
+The document is the one ``diracx.api.cwl.pack`` makes: the workgraph, its
+step's ``run`` holding the process inline, with its ``dirac:`` hints as
+written but for names written as full IRIs. A ``$graph`` whose ``#main``
+entry is the workgraph, as ``cwltool --pack`` makes, is read too. It must
 pass :func:`~diracx.logic.transformations.processes.check_submission`: cwl-utils
 validation, then :func:`~diracx.core.cwl.check_self_contained`, then the
-submission rules of :func:`~diracx.core.cwl.check_policy`. Reading the
-``dirac:`` hints has a placeholder until ``split_dirac_hints``
-(DIRACGrid/diracx#1120) is merged.
+submission rules of :func:`~diracx.core.cwl.check_policy`.
 """
 
 from __future__ import annotations
@@ -228,7 +227,6 @@ def _hints(obj: Mapping[str, Any], where: str, errors: list[str]) -> dict[str, A
     CWL writes hints either as a mapping keyed by class or as a list of
     objects carrying ``class``; both mean the same (DX-ADR-007).
     """
-    # TODO(#1120): replace with diracx.core.cwl.split_dirac_hints
     hints = obj.get("hints")
     if hints is None:
         return {}

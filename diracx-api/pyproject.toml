@@ -13,6 +13,8 @@ classifiers = [
     "Topic :: System :: Distributed Computing",
 ]
 dependencies = [
+    # Packs CWL files into the one JSON document submitted (DX-ADR-007)
+    "cwl-utils >=0.47",
     "diracx-client",
     "diracx-core",
     "httpx2",

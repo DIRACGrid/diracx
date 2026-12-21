@@ -6,34 +6,38 @@ client submits.
 
 ## From files to identities
 
-The client packs its files with `cwltool --pack` into one document: a
-`$graph` of processes, each named after its file, where a step's `run` names
-another entry. For the MCSimulation workgraph (issue #1080) that is six entries:
+The client packs its files into one document with `diracx.api.cwl.pack`,
+which uses cwl-utils: each step's `run` holds the process it runs, inline,
+and prefixed keys and classes are written as full IRIs. Unlike
+`cwltool --pack`, it leaves `dirac:` hints as written. For the MCSimulation
+workgraph (issue #1080) that is six processes:
 
 ```mermaid
 flowchart TD
-    main["#main (the workgraph)"] --> gauss["#gauss.cwl"]
-    main --> reco["#boole-moore.cwl"]
-    main --> merge["#merge.cwl"]
-    reco --> digi["#digi-reco.cwl"]
-    gauss --> tool["#lb-run-app.cwl"]
+    main["the workgraph"] --> gauss["gauss.cwl"]
+    main --> reco["boole-moore.cwl"]
+    main --> merge["merge.cwl"]
+    reco --> digi["digi-reco.cwl"]
+    gauss --> tool["lb-run-app.cwl"]
     digi --> tool
     merge --> tool
 ```
+
+The services also accept a `$graph` document, as `cwltool --pack` makes, in
+which a step's `run` names another entry.
 
 The services first check that the document is self-contained
 (`check_self_contained`), so that nothing ever fetches anything on its behalf:
 
 - no `$` key but the document's own `$graph` and `$namespaces`, and in a
-    `$graph` document no other top-level key than `cwlVersion`: what
-    `cwltool --pack` writes;
+    `$graph` document no other top-level key than `cwlVersion`;
 - no key or string starting with a prefix of `$namespaces` and a colon
     (`dirac:Transformation`, `edam:format_1930`), in whatever field: these are
-    the only strings a binding can change, `cwltool --pack` writes them as full
-    IRIs wherever CWL resolves them, and an identity does not cover what a
+    the only strings a binding can change, `pack` writes keys and classes as
+    full IRIs, and an identity does not cover what a
     prefix is bound to. A string such as an argument that only happens to
     start that way is refused too;
-- CWL's own names only bare, as `cwltool --pack` writes them: not with one of
+- CWL's own names only bare: not with one of
     the prefixes every document has (`cwl:File`, `xsd:string`) nor as an IRI
     (`https://w3id.org/cwl/cwl#File`). A runner reads these as the bare name,
     so they would pass the checks made on it, such as `File` literals naming a
@@ -52,8 +56,8 @@ its own store before `check_self_contained`.
 as CWL, so it also refuses one that does not have the shape of a packed
 document, such as a `$graph` that is not a list of processes or `steps` that
 are not a list or map of objects, and one nested too deeply to be read.
-Inline `run` bodies may nest 32 deep: `cwltool --pack` makes an entry of every
-process a step runs, so real documents nest none or a handful.
+Inline `run` bodies may nest 32 deep: real documents nest a handful, as
+deep as their files run one another (three for MCSimulation).
 
 Then `decompose` hashes each process with `diracx.core.hashing.hash_json`, as
 submitted, except that each step's `run` is replaced by the identity of the
@@ -62,14 +66,14 @@ process it runs (`proc:sha256-<hex>`), and that what is hashed is
 dropped. Children are hashed before their
 parents, so a parent's identity covers everything below it (a Merkle tree):
 
-| Entry              | Identity        | Runs                      |
-| ------------------ | --------------- | ------------------------- |
-| `#lb-run-app.cwl`  | `80d85694a863…` | nothing                   |
-| `#gauss.cwl`       | `e1e266130b5d…` | `80d85694a863…`           |
-| `#digi-reco.cwl`   | `89aa5fb8d5f8…` | `80d85694a863…`           |
-| `#boole-moore.cwl` | `31cd3f1f36f1…` | `89aa5fb8d5f8…`           |
-| `#merge.cwl`       | `9d84d8c7268c…` | `80d85694a863…`           |
-| `#main`            | `db52479ec2d7…` | the three transformations |
+| Process           | Identity        | Runs                      |
+| ----------------- | --------------- | ------------------------- |
+| `lb-run-app.cwl`  | `096209f2ea59…` | nothing                   |
+| `gauss.cwl`       | `83507f0f9469…` | `096209f2ea59…`           |
+| `digi-reco.cwl`   | `43bd31cf3ed1…` | `096209f2ea59…`           |
+| `boole-moore.cwl` | `e6446bb36915…` | `43bd31cf3ed1…`           |
+| `merge.cwl`       | `38b53edd6b67…` | `096209f2ea59…`           |
+| the workgraph     | `df910f8334a4…` | the three transformations |
 
 An edit to `lb-run-app.cwl` changes every identity in the table; an edit to
 `merge.cwl` changes only its own and the workgraph's. An inline `run` body is
@@ -80,14 +84,15 @@ process).
 `subgraph(document, "#merge.cwl")` returns the entry and everything it runs,
 as submitted: the document a stock runner executes for one transformation,
 and which re-hashes to the same identities. A single process document, with
-no `$graph`, is returned as it is.
+no `$graph`, is returned as it is. A transformation whose process is inline in its step is
+stored as that body, with the document's `cwlVersion` and `$namespaces`.
 
 ## What is not normalised
 
 The identity is the hash of what was submitted. The same files packed by
-another cwltool version, with an edited `doc`, or under another file name get
-other identities. That only costs a duplicate row, and it means DiracX never
-rewrites a document: what is stored is what cwltool resolved, which is what
-the user tested. The one exception is `cwlVersion`, hashed once for every
+another cwl-utils version, or with an edited `doc`, get other identities; the
+names of the files do not matter, as `pack` writes no ids for them. That only
+costs a duplicate row, and it means DiracX never rewrites a document: what is
+stored is what was packed, which is what the user tested. The one exception is `cwlVersion`, hashed once for every
 process whether its body repeats it or not; a body declaring another version
 is refused.
