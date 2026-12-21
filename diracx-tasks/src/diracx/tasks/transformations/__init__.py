@@ -7,8 +7,10 @@ __all__ = [
     "FeederSweepTask",
     "PackTransformationTask",
     "PackerSweepTask",
+    "TransformationRunTask",
 ]
 
+from .base import TransformationRunTask
 from .dummy_compute_backend import (
     DummyComputeBackendMonitorTask,
     DummyComputeBackendTask,
