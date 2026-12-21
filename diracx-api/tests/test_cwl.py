@@ -20,6 +20,13 @@ from diracx.core.cwl import NotSelfContainedError
 FIXTURES = Path(__file__).parent / "fixtures"
 WORKGRAPH = FIXTURES / "mc-simulation" / "mc-simulation.cwl"
 DIRAC = "https://diracgrid.org/cwl#"
+LOGIC_FIXTURES = (
+    Path(__file__).parents[2]
+    / "diracx-logic"
+    / "tests"
+    / "transformations"
+    / "workgraphs"
+)
 
 TOOL = """\
 cwlVersion: v1.2
@@ -241,11 +248,14 @@ def test_booleans_stay_booleans(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["simulation", "data-processing", "parameters-only"])
-def test_workgraph_fixtures_compile(name):
-    """What pack makes is accepted by the services, unchanged."""
-    workgraphs = pytest.importorskip("diracx.logic.transformations.workgraphs")
+def test_workgraph_fixtures_are_what_pack_makes(name):
+    """diracx-logic compiles these JSON fixtures: they must be what is submitted.
+
+    Regenerate them with ``pack`` after changing the sources.
+    """
     path = FIXTURES / "workgraphs" / name / f"{name}.cwl"
-    workgraphs.compile_workgraph(pack(path))
+    expected = json.loads((LOGIC_FIXTURES / f"{name}.packed.json").read_text())
+    assert pack(path) == expected
 
 
 def test_identities_are_those_documented():

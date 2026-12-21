@@ -1,0 +1,107 @@
+{
+  "cwlVersion": "v1.2",
+  "class": "Workflow",
+  "$namespaces": {
+    "dirac": "https://diracgrid.org/cwl#"
+  },
+  "label": "MC simulation",
+  "doc": "Gauss, one seed per job.",
+  "hints": [
+    {
+      "class": "https://diracgrid.org/cwl#Workgraph",
+      "schema_version": "1.0",
+      "type": "MCSimulation"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "events",
+      "doc": "Seeds, issued until the requested number of events has been produced",
+      "type": {
+        "type": "array",
+        "items": [
+          "File",
+          "string"
+        ]
+      },
+      "https://diracgrid.org/cwl#Feeder": {
+        "name": "Seeds",
+        "args": {
+          "target_events": 600000,
+          "events_per_seed": 1000
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "MCSimulation",
+      "label": "MCSimulation",
+      "doc": "Gauss, one seed per job",
+      "hints": [
+        {
+          "class": "https://diracgrid.org/cwl#Transformation",
+          "packer": {
+            "name": "FixedSize",
+            "args": {
+              "group_size": 1
+            }
+          }
+        }
+      ],
+      "run": {
+        "cwlVersion": "v1.2",
+        "class": "CommandLineTool",
+        "baseCommand": [
+          "lb-run",
+          "Gauss"
+        ],
+        "inputs": [
+          {
+            "id": "seed",
+            "type": [
+              "File",
+              "string"
+            ],
+            "inputBinding": {
+              "position": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "sim-files",
+            "type": {
+              "type": "array",
+              "items": "File"
+            },
+            "outputBinding": {
+              "glob": "*.sim"
+            }
+          }
+        ],
+        "requirements": []
+      },
+      "in": [
+        {
+          "id": "seed",
+          "source": "events"
+        }
+      ],
+      "out": [
+        "sim-files"
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "id": "datasets",
+      "type": {
+        "type": "array",
+        "items": "File"
+      },
+      "outputSource": "MCSimulation/sim-files"
+    }
+  ],
+  "requirements": []
+}
