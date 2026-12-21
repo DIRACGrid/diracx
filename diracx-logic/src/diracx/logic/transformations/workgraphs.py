@@ -51,8 +51,9 @@ from diracx.core.models.transformation import (
     WorkgraphStatus,
     WorkgraphSubmissionResult,
 )
+from diracx.core.models.types import AnyUUID
 from diracx.db.sql import TransformationDB
-from diracx.db.sql.transformation.db import AnyUUID, NewTransformation
+from diracx.db.sql.transformation.db import NewTransformation
 
 from .processes import check_submission
 

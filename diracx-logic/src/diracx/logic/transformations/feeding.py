@@ -21,8 +21,8 @@ from diracx.core.models.transformation import (
     SetFeederState,
     TransformationStatus,
 )
+from diracx.core.models.types import AnyUUID
 from diracx.db.sql import TransformationDB
-from diracx.db.sql.transformation.db import AnyUUID
 
 from .plugins import FEEDER_KIND, load_plugin, validate_plugin_args
 

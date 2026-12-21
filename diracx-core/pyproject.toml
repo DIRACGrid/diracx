@@ -25,6 +25,7 @@ dependencies = [
     "signurlarity >=0.3.2",
     "diraccommon >=9.0.18",
     "rfc8785 >=0.1.4",
+    "uuid-utils >=1.0.0",
 ]
 dynamic = ["version"]
 
