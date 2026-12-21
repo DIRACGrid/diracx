@@ -86,7 +86,7 @@ The lakehouse does not care *how* data is extracted — only that every event ar
 
 Every source declares a **natural key** for its events, and load drops events whose key is already stored. Both modes below may extract an event more than once (a loader re-extracts after a failed commit, a producer republishes after a crash); the natural key is what makes the lakehouse exactly-once in both.
 
-Loaders read the **DiracX OLTP**; DIRAC's legacy databases are never read live — the legacy footprint enters the platform only through the historic import (see *Historic data*).
+Loaders read the **DiracX OLTP**; DIRAC's legacy databases are never read live, and the only legacy data the platform salvages is the AccountingDB record, through the one-off historic import (see *Historic data*).
 
 What sits between extract and load is a deployment choice, selected by configuration, with no change to the source's code.
 
@@ -154,7 +154,9 @@ Extensions can register additional ingestion sources — an extract half (with i
 
 ### Historic data
 
-The legacy AccountingSystem retains its **raw accounting records** (the per-type `type_<type>` tables) for the whole history, so the historic record is salvageable at **full fidelity** — no coarser granularity needs to be accepted for old data. (Types may optionally define a `dataTimespan` after which raw records are pruned; where that happened, the legacy adaptive-length bucket tables are the fallback.)
+The legacy AccountingSystem retains its **raw accounting records** (the per-report-type table families — `ac_raw_<type>` records plus the `ac_key_*`/`ac_meta_*` tables they resolve through) for the whole history, so the historic record is salvageable at **full fidelity** — no coarser granularity needs to be accepted for old data. (Types may optionally define a `dataTimespan` after which raw records are pruned; where that happened, the legacy adaptive-length bucket tables are the fallback.)
+
+The historic import is **limited to these per-type tables**: no other legacy database is imported. `JobDB`, `JobLoggingDB`, `PilotAgentsDB` and the monitoring record (e.g. WMSHistory) are neither read live nor salvaged — the legacy past enters the lakehouse only as far as the AccountingDB record captured it.
 
 The salvage is a **one-off bulk import**, not a recurring loader:
 
@@ -173,7 +175,7 @@ The new data is thus an **enrichment on top of** the imported history — per-re
 - **Dimensions may be enriched during transform**: they are not restricted to OLTP columns. Site classifications (tier, federation, country) are derived from site metadata, and production metadata (simulation type, data-taking year, working group, event type, collision type, passage/sprucing version) is joined onto job records at extract time. The vocabulary of these dimensions is owned by the configuration.
 - **Levels come in two patterns**: occupancy reconstructed from transitions (job and pilot states), and snapshots (sampled measurements such as storage space used). Sources declare which one they are.
 - Each request runs its own in-process DuckDB, memory-bounded and concurrency-capped; responses are JSON (Arrow IPC streams are a possible evolution for heavy consumers).
-- **Domain instances are adopted separately.** The first declared instance is **workload** — the `jobs.*` and `sites.*` sources above — extracted from the **DiracX OLTP only** (never live dual-reading DIRAC's legacy `JobDB`/`JobLoggingDB`: the legacy footprint is the historic import's job). Its domain specification — source fields, the **TransformationDB extensions** it presumes (per-parcel execution history, the times, minor and application status), MP core counts, `jobs.accounting`, `sites.capacity`, interval-aware bucketing — lives in the use-case catalogue and will be recorded in a domain ADR when adopted. The next declared instance is **storage** (`storage.*` snapshot sources, popularity, externally fed endpoints), then further domains. Every instance follows the same shape: sources namespaced by domain, carrying `vo` and `origin`, dimensions enriched at transform.
+- **Domain instances are adopted separately.** The first declared instance is **workload** — the `jobs.*` and `sites.*` sources above — extracted from the **DiracX OLTP only** (never live dual-reading DIRAC's legacy `JobDB`/`JobLoggingDB` — nor importing them: the historic import salvages only the AccountingDB record, see *Historic data*). Its domain specification — source fields, the **TransformationDB extensions** it presumes (per-parcel execution history, the times, minor and application status), MP core counts, `jobs.accounting`, `sites.capacity`, interval-aware bucketing — lives in the use-case catalogue and will be recorded in a domain ADR when adopted. The next declared instance is **storage** (`storage.*` snapshot sources, popularity, externally fed endpoints), then further domains. Every instance follows the same shape: sources namespaced by domain, carrying `vo` and `origin`, dimensions enriched at transform.
 
 ### Access control — VO scope
 
@@ -226,7 +228,6 @@ DiracX runs on Kubernetes via `diracx-charts`.
 
 ## Open Issues
 
-- Historic-import scope: legacy AccountingSystem first; whether the legacy monitoring record (WMSHistory in OpenSearch) is backfilled the same way into the `jobs.states` historic stratum.
 - Domain-instance and physical-layer issues (where the accounting quantities live, bucket sizes and retention) are tracked in the companion ADRs and the use-case catalogue, not here.
 - The T₀ seam: whether the "import up to T₀, loaders from T₀" contract needs a stricter dedup rule, or the `origin` dimension as audit trail suffices.
 - Response format evolution (JSON today; Arrow IPC streams for heavy consumers?).
