@@ -21,32 +21,35 @@ P = ParamSpec("P")
 
 
 class DiracEntryPoint(StrEnum):
-    """Available entrypoint group values.
+    r"""Available entrypoint group values.
 
     Naming conventions for entrypoint groups:
       * Always start with `diracx`, using `.` to separate levels.
       * Namespace by either the system (e.g. `diracx.transformation.*`),
         or by the python package if no specific system is defined
-        (e.g. `diracx.routers.access-policies`).
+        (e.g. `diracx.routers.access_policies`).
       * The last component is plural when it registers a collection
         of components (`feeders`, `sources`), singular when it names
-        a package or a single value (`sql`, `min-client-version`),
+        a package or a single value (`sql`, `min_client_version`),
         i.e. `diracx.<system singular>.<last component>`.
-      * Use hyphens instead of underscores (`access-policies`).
+      * Use underscores instead of hyphens (`access_policies`), per the
+        PyPA entry-points specification
+        (https://packaging.python.org/en/latest/specifications/entry-points/#data-model),
+        which requires group names to match `^\w+(\.\w+)*$`.
     """
 
     CORE = "diracx"
-    ACCESS_POLICY = "diracx.routers.access-policies"
-    RESOURCE_STATUS_SOURCES = "diracx.resource-status.sources"
+    ACCESS_POLICY = "diracx.routers.access_policies"
+    RESOURCE_STATUS_SOURCES = "diracx.resource_status.sources"
     CLI = "diracx.cli"
     INTERNAL_CLI = "diracx.cli.internal"
     OS_DB = "diracx.db.os"
     SQL_DB = "diracx.db.sql"
-    MIN_CLIENT_VERSION = "diracx.routers.min-client-version"
+    MIN_CLIENT_VERSION = "diracx.routers.min_client_version"
     RESOURCES = "diracx.core.resources"
     SERVICES = "diracx.routers.services"
     SYSTEMS = "diracx.systems"
-    LOCK_OBJECT_TYPES = "diracx.tasks.lock-object-types"
+    LOCK_OBJECT_TYPES = "diracx.tasks.lock_object_types"
     FEEDERS = "diracx.transformation.feeders"
     PACKERS = "diracx.transformation.packers"
 

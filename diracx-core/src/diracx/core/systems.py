@@ -52,7 +52,8 @@ def system_name(name: str) -> str:
     """Return the system name for a router or task group name.
 
     Router names use either ``_`` or ``-`` (``my_pilots``, ``resource-status``)
-    while entry point groups use ``-``, so both are compared as ``-``.
+    while entry point groups use ``_`` (per the PyPA entry-points spec), so
+    both are compared as ``-``.
 
     Args:
         name: Name of a router, of the last part of a task group, or of a

@@ -160,7 +160,7 @@ Permission management in `diracx` is managed by `AccessPolicy`. The idea is that
 The various policies are defined in `diracx-routers/pyproject.toml`:
 
 ```toml
-[project.entry-points."diracx.routers.access-policies"]
+[project.entry-points."diracx.routers.access_policies"]
 wms = "diracx.routers.jobs.access_policies:WMSAccessPolicy"
 sandbox = "diracx.routers.jobs.access_policies:SandboxAccessPolicy"
 ```
@@ -199,7 +199,7 @@ Implementing a new `AccessPolicy` is done by:
 1. Creating a module in `diracx.routers.<service>access_policies.py`
 2. Creating a new class inheriting from `BaseAccessPolicy`
 3. For specific instructions, see `diracx-routers/src/diracx/routers/access_policies.py`
-4. Adding an entry to the `diracx.routers.access-policies` entrypoint.
+4. Adding an entry to the `diracx.routers.access_policies` entrypoint.
 
 !!! warning
 

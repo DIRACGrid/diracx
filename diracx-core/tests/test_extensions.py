@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from diracx.core.extensions import (
@@ -137,3 +139,11 @@ def test_supports_extending_wrong_original(monkeypatch):
 
     with pytest.raises(AssertionError):
         supports_extending("test.group", "test.name")(original_function)
+
+
+@pytest.mark.parametrize("entry_point", list(DiracEntryPoint))
+def test_entrypoint_group_names_match_pypa_spec(entry_point: DiracEntryPoint):
+    """Every DiracEntryPoint group must match the PyPA entry-points regex."""
+    assert re.fullmatch(r"\w+(\.\w+)*", entry_point.value, re.ASCII), (
+        f"{entry_point.name} = {entry_point.value!r} violates PyPA group naming spec"
+    )

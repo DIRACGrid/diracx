@@ -7,9 +7,9 @@ This page documents the entrypoints used in this project.
 Naming conventions for entrypoint groups:
 
 - Always start with `diracx`, using `.` to separate levels.
-- Namespace by either the system (e.g. `diracx.transformation.*`), or by the python package if no specific system is defined (e.g. `diracx.routers.access-policies`).
-- The last component is plural when it registers a collection of components (`feeders`, `sources`), singular when it names a package or a single value (`sql`, `min-client-version`), i.e. `diracx.<system singular>.<last component>`.
-- Use hyphens instead of underscores (`access-policies`).
+- Namespace by either the system (e.g. `diracx.transformation.*`), or by the python package if no specific system is defined (e.g. `diracx.routers.access_policies`).
+- The last component is plural when it registers a collection of components (`feeders`, `sources`), singular when it names a package or a single value (`sql`, `min_client_version`), i.e. `diracx.<system singular>.<last component>`.
+- Use underscores instead of hyphens (`access_policies`), following the [PyPA entry-points specification](https://packaging.python.org/en/latest/specifications/entry-points/#data-model) (`^\w+(\.\w+)*$`).
 
 DiracX entrypoint groups are registered in the `diracx-core` package under the `diracx-core.diracx.core.extensions:DiracEntryPoint` class.
 

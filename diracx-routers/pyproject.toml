@@ -56,14 +56,14 @@ jobs = "diracx.routers.jobs:router"
 resource-status = "diracx.routers.resource_status:router"
 pilots = "diracx.routers.pilots:router"
 
-[project.entry-points."diracx.routers.access-policies"]
+[project.entry-points."diracx.routers.access_policies"]
 wms = "diracx.routers.jobs.access_policies:WMSAccessPolicy"
 sandbox = "diracx.routers.jobs.access_policies:SandboxAccessPolicy"
 resource-status = "diracx.routers.resource_status.access_policies:ResourceStatusAccessPolicy"
 pilot = "diracx.routers.pilots.access_policies:PilotManagementAccessPolicy"
 
 # Minimum version of the client supported
-[project.entry-points."diracx.routers.min-client-version"]
+[project.entry-points."diracx.routers.min_client_version"]
 diracx = "diracx.routers.factory:DIRACX_MIN_CLIENT_VERSION"
 
 [build-system]

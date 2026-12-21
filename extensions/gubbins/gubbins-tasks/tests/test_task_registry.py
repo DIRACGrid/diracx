@@ -24,8 +24,8 @@ def test_lock_object_types_not_loaded_as_tasks():
     registry = load_task_registry()
 
     # Real gubbins tasks are correctly discovered
-    assert registry["my-pilots:MySubmitPilotsTask"] is MySubmitPilotsTask
+    assert registry["my_pilots:MySubmitPilotsTask"] is MySubmitPilotsTask
     assert registry["lollygag:SyncOwnersTask"] is SyncOwnersTask
 
     # Lock object type modules are not registered as tasks
-    assert not any(key.startswith("lock-object-types:") for key in registry)
+    assert not any(key.startswith("lock_object_types:") for key in registry)
