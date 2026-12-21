@@ -1065,3 +1065,15 @@ class TransformationDB(BaseSQLDB):
             .where(Transformations.transformation_id == transformation_id)
             .values(feeder_enabled=enabled)
         )
+
+    async def use_read_committed(self) -> None:
+        """Run the current transaction at ``READ COMMITTED``.
+
+        Does nothing on SQLite, which has neither this level nor gap locks.
+
+        Raises:
+            sqlalchemy.exc.InvalidRequestError: If the transaction has already
+                run a statement.
+        """
+        if self.conn.dialect.name != "sqlite":
+            await self.conn.execution_options(isolation_level="READ COMMITTED")
