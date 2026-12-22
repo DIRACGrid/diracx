@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event, func, insert, select, update
@@ -543,3 +544,45 @@ async def test_data_is_not_supported(transformation_db, transformation_id, use_p
     await set_transformation(transformation_db, kind=TransformationKind.DATA)
     with pytest.raises(NotImplementedError):
         await pack(transformation_db, transformation_id)
+
+
+async def test_every_transaction_is_set_to_read_committed_first(
+    transformation_db, transformation_id, use_packer, monkeypatch
+):
+    """The level is set once per transaction, before its first statement."""
+    await add_inputs(transformation_db, transformation_id, 5)
+    in_transaction_at_call = []
+    original = TransformationDB.use_read_committed
+
+    async def spy(self):
+        in_transaction_at_call.append(self.conn.in_transaction())
+        await original(self)
+
+    monkeypatch.setattr(TransformationDB, "use_read_committed", spy)
+    await pack(transformation_db, transformation_id)
+
+    # One call for the initial read, one for the single batch
+    assert in_transaction_at_call == [False, False]
+
+
+async def test_use_read_committed_sets_the_level_outside_sqlite(monkeypatch):
+    options = {}
+
+    class FakeMysqlConnection:
+        dialect = SimpleNamespace(name="mysql")
+
+        async def execution_options(self, **kwargs):
+            options.update(kwargs)
+
+    monkeypatch.setattr(
+        TransformationDB, "conn", property(lambda self: FakeMysqlConnection())
+    )
+    db = TransformationDB.__new__(TransformationDB)
+    await db.use_read_committed()
+    assert options == {"isolation_level": "READ COMMITTED"}
+
+
+async def test_use_read_committed_does_nothing_on_sqlite(transformation_db):
+    async with transformation_db as db:
+        await db.use_read_committed()
+        assert await db.conn.scalar(select(func.count()).select_from(Inputs)) == 0
