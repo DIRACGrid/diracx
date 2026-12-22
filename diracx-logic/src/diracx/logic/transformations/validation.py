@@ -66,6 +66,24 @@ def validate_packed(packed: Any) -> None:
         _load({**entry, "cwlVersion": document.get("cwlVersion")}, options, entry_id)
 
 
+def load_entry(packed: dict[str, Any], entry_id: str) -> Any:
+    """Load one entry of a valid packed document with cwl-utils.
+
+    Args:
+        packed: A packed CWL document that passes :func:`validate_packed`,
+            such as a stored row. Not modified.
+        entry_id: The entry, e.g. ``#main``; ignored for a document that is
+            a single process.
+
+    Returns:
+        The cwl-utils object of the entry, its ids and type names as URIs
+        under the made-up document location, and type shorthands expanded.
+    """
+    document = copy.deepcopy(packed)
+    options = LoadingOptions(fetcher=_Unfetchable())
+    return _load(document, options, entry_id if "$graph" in document else None)
+
+
 def _entry_ids(graph: Any) -> list[str]:
     """The ids of the ``$graph`` entries, which the parser finds them by."""
     if not isinstance(graph, list):
@@ -87,9 +105,11 @@ def _entry_ids(graph: Any) -> list[str]:
     return ids
 
 
-def _load(document: dict[str, Any], options: LoadingOptions, entry_id: str | None):
+def _load(
+    document: dict[str, Any], options: LoadingOptions, entry_id: str | None
+) -> Any:
     try:
-        load_document_by_yaml(
+        return load_document_by_yaml(
             document,
             URI,
             options,
