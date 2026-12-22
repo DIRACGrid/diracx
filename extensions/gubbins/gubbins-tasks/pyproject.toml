@@ -28,7 +28,7 @@ Issues = "https://github.com/DIRACGrid/diracx/issues"
 Security = "https://github.com/DIRACGrid/diracx/security/policy"
 
 [project.optional-dependencies]
-testing = ["gubbins-testing", "diracx-testing", "fakeredis"]
+testing = ["gubbins-testing", "diracx-testing"]
 
 [project.entry-points."diracx.tasks.lollygag"]
 SyncOwnersTask = "gubbins.tasks.lollygag:SyncOwnersTask"

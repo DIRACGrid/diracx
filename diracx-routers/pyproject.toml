@@ -40,7 +40,7 @@ Issues = "https://github.com/DIRACGrid/diracx/issues"
 Security = "https://github.com/DIRACGrid/diracx/security/policy"
 
 [project.optional-dependencies]
-testing = ["diracx-testing", "moto[server]", "httpx2-pytest", "freezegun", "pyjwt"]
+testing = ["diracx-testing"]
 types = [
     "types-cachetools",
     "types-python-dateutil",

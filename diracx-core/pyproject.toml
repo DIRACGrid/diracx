@@ -43,10 +43,7 @@ otel = [
     "opentelemetry-instrumentation-logging>=0.63b1",
     "opentelemetry-sdk>=1.40.0",
 ]
-testing = [
-    "diracx-testing",
-    "moto[server]",
-]
+testing = ["diracx-testing"]
 types = [
     "types-cachetools",
     "types-PyYAML",
