@@ -101,6 +101,8 @@ The container environments are defined in `pixi.toml` alongside the development 
 - **`container-tasks`**: Includes `diracx-tasks`, `diracx-logic`, `diracx-db`, and `diracx-core` plus runtime dependencies, for running the task system without the HTTP server.
 - **`container-client`**: Includes `diracx-cli`, `diracx-api`, `diracx-client`, and `diracx-core` plus runtime dependencies.
 
+These environments do not include the `testing` feature of `pixi.toml`, so test tools such as `pytest` and `moto` stay out of the images. The test tools are the dependencies of `diracx-testing`.
+
 ### Building
 
 Container images are self-contained — the Dockerfile copies source code and uses `pixi install --frozen` to resolve everything from the lock file. No separate base images or wheel-building steps are needed:

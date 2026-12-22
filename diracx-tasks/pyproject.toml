@@ -35,7 +35,7 @@ Issues = "https://github.com/DIRACGrid/diracx/issues"
 Security = "https://github.com/DIRACGrid/diracx/security/policy"
 
 [project.optional-dependencies]
-testing = ["diracx-testing", "fakeredis"]
+testing = ["diracx-testing"]
 
 [project.scripts]
 diracx-tasks = "diracx.tasks.task_run:main"

@@ -48,7 +48,7 @@ FixedSize = "diracx.logic.transformations.packers:fixed_size_packer"
 Integer = "diracx.logic.transformations.feeders:integer_feeder"
 
 [project.optional-dependencies]
-testing = ["diracx-testing", "freezegun"]
+testing = ["diracx-testing"]
 types = [
     "types-cachetools",
 ]

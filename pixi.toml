@@ -35,26 +35,30 @@ seaweedfs = "*"
 
 # DiracX features for providing dependencies
 [feature.diracx.pypi-dependencies]
-diracx = { path = ".", editable = true, extras = ["testing"] }
+diracx = { path = ".", editable = true }
 [feature.diracx-core.pypi-dependencies]
-diracx-core = { path = "diracx-core", editable = true, extras = ["testing", "otel"] }
-diracx-testing = { path = "diracx-testing", editable = true }
+diracx-core = { path = "diracx-core", editable = true, extras = ["otel"] }
 [feature.diracx-cli.pypi-dependencies]
-diracx-cli = { path = "diracx-cli", editable = true, extras = ["testing"] }
+diracx-cli = { path = "diracx-cli", editable = true }
 [feature.diracx-api.pypi-dependencies]
-diracx-api = { path = "diracx-api", editable = true, extras = ["testing"] }
+diracx-api = { path = "diracx-api", editable = true }
 [feature.diracx-client.pypi-dependencies]
-diracx-client = { path = "diracx-client", editable = true, extras = ["testing"] }
+diracx-client = { path = "diracx-client", editable = true }
 [feature.diracx-db.pypi-dependencies]
-diracx-db = { path = "diracx-db", editable = true, extras = ["testing"] }
+diracx-db = { path = "diracx-db", editable = true }
 [feature.diracx-logic.pypi-dependencies]
-diracx-logic = { path = "diracx-logic", editable = true, extras = ["testing"] }
+diracx-logic = { path = "diracx-logic", editable = true }
 [feature.diracx-routers.pypi-dependencies]
-diracx-routers = { path = "diracx-routers", editable = true, extras = ["testing"] }
+diracx-routers = { path = "diracx-routers", editable = true }
 # opentelemetry-api requires importlib-metadata<8.8.0
 importlib-metadata = "<10.2.1"
 [feature.diracx-tasks.pypi-dependencies]
-diracx-tasks = { path = "diracx-tasks", editable = true, extras = ["testing"] }
+diracx-tasks = { path = "diracx-tasks", editable = true }
+
+# Test tools, for every environment except the container ones. They are the dependencies of
+# diracx-testing: add new ones there.
+[feature.testing.pypi-dependencies]
+diracx-testing = { path = "diracx-testing", editable = true }
 
 # DiracX features for providing tasks. This is needed to make it so that running
 # "pixi run pytest-diracx-core -vvv --pdb" passes the arguments as expected.
@@ -88,24 +92,27 @@ description = "Run the tests for diracx-tasks"
 
 # Gubbins features for providing dependencies
 [feature.gubbins.pypi-dependencies]
-gubbins = { path = "extensions/gubbins", editable = true, extras = ["testing"] }
+gubbins = { path = "extensions/gubbins", editable = true }
 [feature.gubbins-core.pypi-dependencies]
-gubbins-core = { path = "extensions/gubbins/gubbins-core", editable = true, extras = ["testing"] }
-gubbins-testing = { path = "extensions/gubbins/gubbins-testing", editable = true }
+gubbins-core = { path = "extensions/gubbins/gubbins-core", editable = true }
 [feature.gubbins-cli.pypi-dependencies]
-gubbins-cli = { path = "extensions/gubbins/gubbins-cli", editable = true, extras = ["testing"] }
+gubbins-cli = { path = "extensions/gubbins/gubbins-cli", editable = true }
 [feature.gubbins-api.pypi-dependencies]
-gubbins-api = { path = "extensions/gubbins/gubbins-api", editable = true, extras = ["testing"] }
+gubbins-api = { path = "extensions/gubbins/gubbins-api", editable = true }
 [feature.gubbins-client.pypi-dependencies]
-gubbins-client = { path = "extensions/gubbins/gubbins-client", editable = true, extras = ["testing"] }
+gubbins-client = { path = "extensions/gubbins/gubbins-client", editable = true }
 [feature.gubbins-db.pypi-dependencies]
-gubbins-db = { path = "extensions/gubbins/gubbins-db", editable = true, extras = ["testing"] }
+gubbins-db = { path = "extensions/gubbins/gubbins-db", editable = true }
 [feature.gubbins-logic.pypi-dependencies]
-gubbins-logic = { path = "extensions/gubbins/gubbins-logic", editable = true, extras = ["testing"] }
+gubbins-logic = { path = "extensions/gubbins/gubbins-logic", editable = true }
 [feature.gubbins-routers.pypi-dependencies]
-gubbins-routers = { path = "extensions/gubbins/gubbins-routers", editable = true, extras = ["testing"] }
+gubbins-routers = { path = "extensions/gubbins/gubbins-routers", editable = true }
 [feature.gubbins-tasks.pypi-dependencies]
-gubbins-tasks = { path = "extensions/gubbins/gubbins-tasks", editable = true, extras = ["testing"] }
+gubbins-tasks = { path = "extensions/gubbins/gubbins-tasks", editable = true }
+
+# Test tools for the gubbins environments
+[feature.gubbins-testing.pypi-dependencies]
+gubbins-testing = { path = "extensions/gubbins/gubbins-testing", editable = true }
 
 # Gubbins features for providing tasks. This is needed to make it so that running
 # "pixi run pytest-diracx-core -vvv --pdb" passes the arguments as expected.
@@ -258,26 +265,26 @@ description = "Auto-discover and generate settings documentation with validation
 
 [environments]
 # DiracX environments
-default = {features = ["task-diracx", "diracx", "diracx-core", "diracx-api", "diracx-cli", "diracx-client", "diracx-db", "diracx-logic", "diracx-routers", "diracx-tasks", "settings-doc"], solve-group = "diracx"}
-diracx-core = {features = ["task-diracx-core", "diracx-core"], solve-group = "diracx"}
-diracx-api = {features = ["task-diracx-api", "diracx-api", "diracx-client", "diracx-core"], solve-group = "diracx"}
-diracx-cli = {features = ["task-diracx-cli", "diracx-cli", "diracx-api", "diracx-client", "diracx-core"], solve-group = "diracx"}
-diracx-client = {features = ["task-diracx-client", "diracx-client", "diracx-core"], solve-group = "diracx"}
-diracx-db = {features = ["task-diracx-db", "diracx-db", "diracx-core"], solve-group = "diracx"}
-diracx-logic = {features = ["task-diracx-logic", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
-diracx-routers = {features = ["task-diracx-routers", "diracx-routers", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
-diracx-tasks = {features = ["task-diracx-tasks", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
+default = {features = ["task-diracx", "testing", "diracx", "diracx-core", "diracx-api", "diracx-cli", "diracx-client", "diracx-db", "diracx-logic", "diracx-routers", "diracx-tasks", "settings-doc"], solve-group = "diracx"}
+diracx-core = {features = ["task-diracx-core", "testing", "diracx-core"], solve-group = "diracx"}
+diracx-api = {features = ["task-diracx-api", "testing", "diracx-api", "diracx-client", "diracx-core"], solve-group = "diracx"}
+diracx-cli = {features = ["task-diracx-cli", "testing", "diracx-cli", "diracx-api", "diracx-client", "diracx-core"], solve-group = "diracx"}
+diracx-client = {features = ["task-diracx-client", "testing", "diracx-client", "diracx-core"], solve-group = "diracx"}
+diracx-db = {features = ["task-diracx-db", "testing", "diracx-db", "diracx-core"], solve-group = "diracx"}
+diracx-logic = {features = ["task-diracx-logic", "testing", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
+diracx-routers = {features = ["task-diracx-routers", "testing", "diracx-routers", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
+diracx-tasks = {features = ["task-diracx-tasks", "testing", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
 
 # Gubbins environments
-default-gubbins = {features = ["task-gubbins", "run-local", "diracx", "gubbins", "diracx-core", "gubbins-core", "diracx-api", "gubbins-api", "diracx-cli", "gubbins-cli", "diracx-client", "gubbins-client", "diracx-db", "gubbins-db", "diracx-logic", "gubbins-logic", "diracx-routers", "gubbins-routers", "diracx-tasks", "gubbins-tasks"], solve-group = "gubbins"}
-gubbins-core = {features = ["task-gubbins-core", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-api = {features = ["task-gubbins-api", "diracx-api", "gubbins-api", "diracx-client", "gubbins-client", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-cli = {features = ["task-gubbins-cli", "diracx-cli", "gubbins-cli", "diracx-api", "gubbins-api", "diracx-client", "gubbins-client", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-client = {features = ["task-gubbins-client", "diracx-client", "gubbins-client", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-db = {features = ["task-gubbins-db", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-logic = {features = ["task-gubbins-logic", "diracx-logic", "gubbins-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-routers = {features = ["task-gubbins-routers", "diracx-routers", "gubbins-routers", "gubbins-tasks", "diracx-tasks", "diracx-logic", "gubbins-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
-gubbins-tasks = {features = ["task-gubbins-tasks", "gubbins-tasks", "diracx-tasks", "gubbins-logic", "diracx-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+default-gubbins = {features = ["task-gubbins", "testing", "gubbins-testing", "run-local", "diracx", "gubbins", "diracx-core", "gubbins-core", "diracx-api", "gubbins-api", "diracx-cli", "gubbins-cli", "diracx-client", "gubbins-client", "diracx-db", "gubbins-db", "diracx-logic", "gubbins-logic", "diracx-routers", "gubbins-routers", "diracx-tasks", "gubbins-tasks"], solve-group = "gubbins"}
+gubbins-core = {features = ["task-gubbins-core", "testing", "gubbins-testing", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-api = {features = ["task-gubbins-api", "testing", "gubbins-testing", "diracx-api", "gubbins-api", "diracx-client", "gubbins-client", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-cli = {features = ["task-gubbins-cli", "testing", "gubbins-testing", "diracx-cli", "gubbins-cli", "diracx-api", "gubbins-api", "diracx-client", "gubbins-client", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-client = {features = ["task-gubbins-client", "testing", "gubbins-testing", "diracx-client", "gubbins-client", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-db = {features = ["task-gubbins-db", "testing", "gubbins-testing", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-logic = {features = ["task-gubbins-logic", "testing", "gubbins-testing", "diracx-logic", "gubbins-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-routers = {features = ["task-gubbins-routers", "testing", "gubbins-testing", "diracx-routers", "gubbins-routers", "gubbins-tasks", "diracx-tasks", "diracx-logic", "gubbins-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+gubbins-tasks = {features = ["task-gubbins-tasks", "testing", "gubbins-testing", "gubbins-tasks", "diracx-tasks", "gubbins-logic", "diracx-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
 
 # Container environments - same solve group as dev ensures version parity
 container-services = {features = ["container", "diracx-routers", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
@@ -290,8 +297,8 @@ gubbins-container-tasks = {features = ["container", "gubbins-tasks", "gubbins-lo
 gubbins-container-client = {features = ["container", "gubbins", "gubbins-cli", "gubbins-api", "gubbins-client", "gubbins-core", "diracx", "diracx-cli", "diracx-api", "diracx-client", "diracx-core"], solve-group = "gubbins"}
 
 # Client generation environments
-diracx-generate-client = {features = ["client-gen", "diracx-client", "diracx-routers", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
-gubbins-generate-client = {features = ["client-gen", "diracx-client", "gubbins-client", "diracx-routers", "gubbins-routers", "diracx-tasks", "gubbins-tasks", "diracx-logic", "gubbins-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
+diracx-generate-client = {features = ["client-gen", "testing", "diracx-client", "diracx-routers", "diracx-tasks", "diracx-logic", "diracx-db", "diracx-core"], solve-group = "diracx"}
+gubbins-generate-client = {features = ["client-gen", "testing", "gubbins-testing", "diracx-client", "gubbins-client", "diracx-routers", "gubbins-routers", "diracx-tasks", "gubbins-tasks", "diracx-logic", "gubbins-logic", "diracx-db", "gubbins-db", "diracx-core", "gubbins-core"], solve-group = "gubbins"}
 
 # Tooling environments
 mkdocs = {features = ["mkdocs"], no-default-feature = true}

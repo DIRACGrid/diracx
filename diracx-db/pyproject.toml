@@ -34,7 +34,7 @@ Issues = "https://github.com/DIRACGrid/diracx/issues"
 Security = "https://github.com/DIRACGrid/diracx/security/policy"
 
 [project.optional-dependencies]
-testing = ["diracx-testing", "freezegun"]
+testing = ["diracx-testing"]
 types = ["types-python-dateutil"]
 
 [project.entry-points."diracx.db.sql"]
