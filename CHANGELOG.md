@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.10.0](https://github.com/DIRACGrid/diracx/compare/v0.9.0...v0.10.0) (2026-12-22)
+
+
+### Features
+
+* **core:** switch systems on and off as a whole ([#1428](https://github.com/DIRACGrid/diracx/issues/1428)) ([c414a85](https://github.com/DIRACGrid/diracx/commit/c414a859ab66a5afe501f99242c39ae2e6a92e3a)), refs [#1169](https://github.com/DIRACGrid/diracx/issues/1169)
+* **db:** store and fetch content-addressed processes in TransformationDB ([#1117](https://github.com/DIRACGrid/diracx/issues/1117)) ([4c71b50](https://github.com/DIRACGrid/diracx/commit/4c71b50feeb6e980d618fbda1ac8b36843e642f5))
+* **logic:** ingest CWL processes, flat per transformation ([#1118](https://github.com/DIRACGrid/diracx/issues/1118)) ([6fac9fd](https://github.com/DIRACGrid/diracx/commit/6fac9fd4fac8f609d07152e63e7af0cef754907c))
+* **logic:** pack a transformation's inputs into parcels ([#1152](https://github.com/DIRACGrid/diracx/issues/1152)) ([9cf5c4d](https://github.com/DIRACGrid/diracx/commit/9cf5c4d163a835d9a88c33072337daa17c10a6a5))
+* **tasks:** feeder sweep and FeedTransformationTask ([#1147](https://github.com/DIRACGrid/diracx/issues/1147)) ([3601abc](https://github.com/DIRACGrid/diracx/commit/3601abcc6697a8a76b49f6d1e51e64e49309dad5))
+* **tasks:** schedule packer runs for active transformations ([#1153](https://github.com/DIRACGrid/diracx/issues/1153)) ([3584f6e](https://github.com/DIRACGrid/diracx/commit/3584f6ee77d24c9d8497324d72695994a9e54131)), refs [#1083](https://github.com/DIRACGrid/diracx/issues/1083)
+
+
+### Bug Fixes
+
+* **ci:** list direct dependencies as explicit in the pixi.lock summary ([#1421](https://github.com/DIRACGrid/diracx/issues/1421)) ([321d8d1](https://github.com/DIRACGrid/diracx/commit/321d8d117c361985ce6e98b4812f3a264f1196e6))
+* **tasks:** give retry policies the exception the task raised ([#1416](https://github.com/DIRACGrid/diracx/issues/1416)) ([92cef5b](https://github.com/DIRACGrid/diracx/commit/92cef5b66b66c0f39e887d8bc222f15465cb1e44))
+
 ## [0.9.0](https://github.com/DIRACGrid/diracx/compare/v0.8.0...v0.9.0) (2026-12-08)
 
 
