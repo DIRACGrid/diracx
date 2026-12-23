@@ -48,8 +48,8 @@ ALLOWED_HINTS = ALLOWED_REQUIREMENTS | {
 }
 
 # DiracX's own classes (``dirac:Transformation``…), accepted as hints only.
-# cwltool --pack writes them with the prefix expanded, and
-# check_self_contained refuses them written with it.
+# pack writes them with the prefix expanded, and check_self_contained
+# refuses them written with it.
 # TODO: any class under the namespace is accepted for now; list the classes
 # DiracX defines once they are settled.
 DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
@@ -60,8 +60,9 @@ DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
 # with a container engine acts on a DockerRequirement hint.
 UNSUPPORTED_DOCKER_FIELDS = ("dockerFile", "dockerImport", "dockerLoad")
 
-# Largest canonical form of one $graph entry. A year of LHCb submissions
-# peaks below 20 kB; large data belongs in a sandbox, not in the document.
+# Largest canonical form of one $graph entry, or of the whole process in a
+# document without $graph, as pack makes. A year of LHCb submissions peaks
+# below 20 kB; large data belongs in a sandbox, not in the document.
 MAX_PROCESS_BYTES = 256 * 1024
 
 # Largest canonical form of the whole document. It also bounds each stored

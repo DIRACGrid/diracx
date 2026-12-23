@@ -1,7 +1,7 @@
 """Storing and loading the CWL processes transformations run (DX-ADR-004/007).
 
-The client submits one packed document (``cwltool --pack``) holding every
-process of a workgraph. Each transformation's process is stored flat: one
+The client submits one packed document (``diracx.api.cwl.pack``) holding
+every process of a workgraph. Each transformation's process is stored flat: one
 ``Processes`` row holding :func:`diracx.core.cwl.subgraph` of its entry, the
 entry and everything it runs as submitted, keyed by the entry's identity.
 Loading what a parcel runs is then a single read of that row, and the row is

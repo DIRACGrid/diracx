@@ -54,7 +54,7 @@ def validate_packed(packed: Any) -> None:
         ) from None
     options = LoadingOptions(fetcher=_Unfetchable())
     if "$graph" not in document:
-        # cwltool --pack writes a process that runs nothing as itself
+        # A single process, as pack makes
         _load(document, options, None)
         return
     # One entry at a time: loaded whole, the parser reports any error as the

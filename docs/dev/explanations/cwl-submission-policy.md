@@ -30,7 +30,8 @@ in.
     unpacked image on CVMFS) or `dockerImageId`.
 - **No `Operation`:** it declares inputs and outputs but nothing to run.
 - **At most 256 kB per `$graph` entry and 1 MiB for the document**, in
-    canonical JSON. A year of LHCb submissions peaks below 20 kB; large data
+    canonical JSON. A document without `$graph`, as `pack` makes, is one
+    entry, so the whole of it is held to 256 kB. A year of LHCb submissions peaks below 20 kB; large data
     belongs in a sandbox or a `File` input. The document limit also bounds
     each stored process, an entry with everything it runs.
 - **Requirements and hints given as a list or map of objects.** The policy
@@ -38,8 +39,8 @@ in.
     cannot read rather than fail on it.
 - **Steps given as a list or map of objects**, for the same reason.
 - **Inline `run` bodies nested at most 32 deep** below a `$graph` entry.
-    `cwltool --pack` makes an entry of every process a step runs, so real
-    documents nest a handful at most; a small document could otherwise nest
+    Real documents nest as deep as their files run one another, a handful at
+    most; a small document could otherwise nest
     enough of them to exhaust the stack of whatever reads it. A document
     nested too deeply to be read at all is refused outright.
 

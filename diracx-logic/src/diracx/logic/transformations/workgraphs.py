@@ -55,7 +55,7 @@ from diracx.db.sql.transformation.db import AnyUUID, NewTransformation
 
 from .processes import check_submission
 
-# The dirac: namespace; cwltool --pack writes its names as full IRIs
+# The dirac: namespace; pack writes its names as full IRIs
 DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
 WORKGRAPH_HINT = f"{DIRAC_NAMESPACE}Workgraph"
 TRANSFORMATION_HINT = f"{DIRAC_NAMESPACE}Transformation"
@@ -316,8 +316,8 @@ def _labels(body: Mapping[str, Any], name: str | None) -> dict[str, Any]:
 def _local(ref: Any, *scopes: str) -> str:
     """Strip the ``#`` and the enclosing scopes from a CWL identifier.
 
-    ``cwltool --pack`` writes ``#main/MCSimulation/seed`` where the unpacked
-    document writes ``seed``.
+    In a ``$graph``, ``cwltool --pack`` writes ``#main/MCSimulation/seed``
+    where the unpacked document, and ``pack``, write ``seed``.
     """
     ref = str(ref).lstrip("#")
     for scope in scopes:
