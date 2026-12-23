@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Collection, Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 from importlib.metadata import entry_points
@@ -270,22 +270,44 @@ def find_missing_overrides(
     """
     from diracx.db.os.utils import BaseOSDB
     from diracx.db.sql.utils import BaseSQLDB
+    from diracx.db.urls import db_env_var
 
     missing: list[str] = []
     for sub in dependant.dependencies:
         if sub.call not in overrides:
             bound = getattr(sub.call, "__self__", None)
-            if inspect.isclass(bound):
-                if issubclass(bound, BaseSQLDB):
+            if inspect.isclass(bound) and issubclass(bound, (BaseSQLDB, BaseOSDB)):
+                if env_var := db_env_var(bound):
+                    missing.append(f"{env_var} (for {bound.__name__})")
+                else:
                     missing.append(
-                        f"DIRACX_DB_URL_{bound.__name__.upper()} (for {bound.__name__})"
-                    )
-                elif issubclass(bound, BaseOSDB):
-                    missing.append(
-                        f"DIRACX_OS_DB_{bound.__name__.upper()} (for {bound.__name__})"
+                        f"{bound.__name__} (not registered as an entry point)"
                     )
         missing.extend(find_missing_overrides(sub, overrides))
     return missing
+
+
+def find_missing_db_env_vars(
+    dependant: Dependant,
+    sql_db_names: Collection[str],
+    os_db_names: Collection[str],
+) -> set[str]:
+    """Return the variables to set for the DBs a task uses to have a URL.
+
+    Args:
+        dependant: Dependency tree of the task.
+        sql_db_names: Names of the SQL DBs that have a URL.
+        os_db_names: Names of the OpenSearch DBs that have a URL.
+    """
+    from diracx.db.os.utils import BaseOSDB
+    from diracx.db.sql.utils import BaseSQLDB
+    from diracx.db.urls import missing_db_env_vars
+
+    return missing_db_env_vars(
+        _find_dependents(dependant, BaseSQLDB) | _find_dependents(dependant, BaseOSDB),  # type: ignore[type-abstract]
+        sql_db_names,
+        os_db_names,
+    )
 
 
 def _find_dependents(dependant: Dependant, cls: type[T]) -> set[type[T]]:
@@ -313,6 +335,8 @@ async def _db_no_transaction(db: _T_DB) -> AsyncIterator[_T_DB]:
 @asynccontextmanager
 async def setup_dependency_overrides(
     task_dependants: Iterable[Dependant] = (),
+    database_urls: dict[str, str] | None = None,
+    os_database_conn_kwargs: dict[str, dict[str, Any]] | None = None,
 ) -> AsyncIterator[dict[Callable, Callable]]:
     """Build dependency_overrides for task execution from environment variables.
 
@@ -326,6 +350,10 @@ async def setup_dependency_overrides(
     Args:
         task_dependants: Dependency trees of the tasks, scanned to discover
             the settings classes to instantiate.
+        database_urls: SQL DB URLs by name, by default
+            ``BaseSQLDB.available_urls()``.
+        os_database_conn_kwargs: OpenSearch connection parameters by name, by
+            default ``BaseOSDB.available_urls()``.
 
     Yields:
         The dependency overrides, valid while the database connections and
@@ -339,7 +367,9 @@ async def setup_dependency_overrides(
     overrides: dict[Callable, Callable] = {}
     async with AsyncExitStack() as stack:
         # --- SQL databases ---
-        for db_name, db_url in BaseSQLDB.available_urls().items():
+        if database_urls is None:
+            database_urls = BaseSQLDB.available_urls()
+        for db_name, db_url in database_urls.items():
             sql_db_classes = BaseSQLDB.available_implementations(db_name)
             sql_db = sql_db_classes[0](
                 db_url=db_url,
@@ -356,7 +386,9 @@ async def setup_dependency_overrides(
 
         # --- OS databases ---
         os_global_prefix = factory_settings.os_global_prefix
-        for db_name, conn_kwargs in BaseOSDB.available_urls().items():
+        if os_database_conn_kwargs is None:
+            os_database_conn_kwargs = BaseOSDB.available_urls()
+        for db_name, conn_kwargs in os_database_conn_kwargs.items():
             os_db_classes = BaseOSDB.available_implementations(db_name)
             os_db = os_db_classes[0](
                 connection_kwargs=conn_kwargs, global_prefix=os_global_prefix

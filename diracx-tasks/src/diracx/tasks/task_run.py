@@ -213,11 +213,16 @@ async def start_worker(
         worker_size: Size of the worker (``small``, ``medium`` or ``large``),
             which selects the task streams it listens to.
     """
+    from diracx.db.exceptions import MissingDBURLError
+    from diracx.db.os.utils import BaseOSDB
+    from diracx.db.sql.utils import BaseSQLDB
+
     from .plumbing.broker import RedisStreamBroker
     from .plumbing.enums import Size
     from .plumbing.factory import (
         BaseTask,
         create_task_bindings,
+        find_missing_db_env_vars,
         load_task_registry,
         setup_dependency_overrides,
     )
@@ -227,6 +232,29 @@ async def start_worker(
     broker = RedisStreamBroker(url=redis_url, worker_size=size)
     task_classes = load_task_registry()
     task_bindings, wrapped_registry = create_task_bindings(broker, task_classes)
+
+    # The registry holds only the tasks of enabled systems
+    database_urls = BaseSQLDB.available_urls()
+    os_database_conn_kwargs = BaseOSDB.available_urls()
+    missing_by_task = {
+        task_name: env_vars
+        for task_name, wrapped in wrapped_registry.items()
+        if hasattr(wrapped, "_dependant")
+        and (
+            env_vars := find_missing_db_env_vars(
+                wrapped._dependant, database_urls, os_database_conn_kwargs
+            )
+        )
+    }
+    if missing_by_task:
+        raise MissingDBURLError(
+            "Installed tasks use DBs without a URL, please set:\n "
+            + "\n ".join(
+                f"{task_name}: {', '.join(sorted(env_vars))}"
+                for task_name, env_vars in sorted(missing_by_task.items())
+            ),
+            sorted(set().union(*missing_by_task.values())),
+        )
     BaseTask.bind_broker(task_bindings)
 
     # Collect all task dependants for settings discovery
@@ -234,7 +262,11 @@ async def start_worker(
         f._dependant for f in wrapped_registry.values() if hasattr(f, "_dependant")
     ]
 
-    async with setup_dependency_overrides(task_dependants=dependants) as overrides:
+    async with setup_dependency_overrides(
+        task_dependants=dependants,
+        database_urls=database_urls,
+        os_database_conn_kwargs=os_database_conn_kwargs,
+    ) as overrides:
         broker.dependency_overrides.update(overrides)
 
         task_db = _task_db_from_env()

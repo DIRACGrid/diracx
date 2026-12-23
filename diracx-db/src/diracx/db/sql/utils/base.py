@@ -162,7 +162,10 @@ class BaseSQLDB(metaclass=ABCMeta):
 
         The list of available URLs is determined by the sql_dbs field
         in FactorySettings, which reads from environment variables
-        prefixed with ``DIRACX_DB_URL_{DB_NAME}``.
+        prefixed with ``DIRACX_DB_URL_{DB_NAME}``. Databases without a URL
+        are skipped and logged at info level: the API server and the tasks
+        worker refuse to start if a router or task they enable uses one of
+        them.
 
         Returns:
             Mapping from database names to validated connection URLs.
@@ -173,7 +176,15 @@ class BaseSQLDB(metaclass=ABCMeta):
         for entry_point in select_from_extension(group=DiracEntryPoint.SQL_DB):
             db_name = entry_point.name
             # Get the field value from the SqlDBSettings model
-            if db_url := factory_settings.sql_dbs.get(db_name):
+            db_url = factory_settings.sql_dbs.get(db_name)
+            if not db_url:
+                logger.info(
+                    "%s found but no URL connection set: please set "
+                    "%s env variable to enable it.",
+                    db_name,
+                    FactorySettings.sql_db_env_var(db_name),
+                )
+            else:
                 try:
                     if db_url == "sqlite+aiosqlite:///:memory:":
                         db_urls[db_name] = db_url

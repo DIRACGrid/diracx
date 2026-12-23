@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from unittest.mock import MagicMock, patch
+
 import pytest
 
 from diracx.core.extensions import (
     DiracEntryPoint,
+    entry_point_name,
     extensions_by_priority,
     select_from_extension,
     supports_extending,
@@ -137,3 +140,31 @@ def test_supports_extending_wrong_original(monkeypatch):
 
     with pytest.raises(AssertionError):
         supports_extending("test.group", "test.name")(original_function)
+
+
+def test_entry_point_name():
+    """Extensions override an entry point under the original name."""
+
+    class Base:
+        pass
+
+    class Extension(Base):
+        pass
+
+    class Unregistered(Base):
+        pass
+
+    # The extension registers its override under the same name, first
+    extension_ep, base_ep = MagicMock(), MagicMock()
+    extension_ep.name = base_ep.name = "dummy"
+    extension_ep.attr, extension_ep.load.return_value = "Extension", Extension
+    base_ep.attr, base_ep.load.return_value = "Base", Base
+    with patch(
+        "diracx.core.extensions.select_from_extension",
+        return_value=[extension_ep, base_ep],
+    ):
+        assert entry_point_name(Extension, DiracEntryPoint.SQL_DB) == "dummy"
+        assert entry_point_name(Base, DiracEntryPoint.SQL_DB) == "dummy"
+        assert entry_point_name(Unregistered, DiracEntryPoint.SQL_DB) is None
+    # Only the entry point with the class name is loaded
+    extension_ep.load.assert_called_once()

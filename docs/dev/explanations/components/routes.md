@@ -19,7 +19,7 @@ This setup considers environment variables and installed packages to enable Dira
 <div class="annotate" markdown>
 - Services are served under `/api/`(1)
 - A `DiracxRouter` corresponds to a prefix under `/api/<system-name>`, where `<system-name>` is defined by the entry in the `diracx.routers.services` entrypoint in the `pyproject.toml`.
-- A service which can be switched off belongs to the system of the same name, declared in the `diracx.systems` entrypoint, which also sets whether the system is enabled by default and which other systems it requires (see `diracx.core.systems`). It is not served when its system is disabled with `DIRACX_SYSTEM_<system-name>_ENABLED=false`, and the tasks of the `diracx.tasks.<system-name>` entrypoint group are not run either. Services without a system are always served.
+- A service which can be switched off belongs to the system of the same name, declared in the `diracx.systems` entrypoint, which also sets whether the system is enabled by default and which other systems it requires (see `diracx.core.systems`). It is not served when its system is disabled with `DIRACX_SYSTEM_<system-name>_ENABLED=false`, and the tasks of the `diracx.tasks.<system-name>` entrypoint group are not run either. Services without a system are always served. The databases that only a disabled system uses then need no URL.
 </div>
 
 1. The only exception is `/.well-known/`.

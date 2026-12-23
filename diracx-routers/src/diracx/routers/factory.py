@@ -35,10 +35,12 @@ from diracx.core.extensions import DiracEntryPoint, select_from_extension
 from diracx.core.logs import configure_logging
 from diracx.core.settings import FactorySettings, ServiceSettingsBase
 from diracx.core.sources import AsyncCacheableSource
+from diracx.core.systems import system_env_name
 from diracx.core.systems import system_name as service_system
-from diracx.db.exceptions import DBUnavailableError
+from diracx.db.exceptions import DBUnavailableError, MissingDBURLError
 from diracx.db.os.utils import BaseOSDB
 from diracx.db.sql.utils import BaseSQLDB
+from diracx.db.urls import db_env_var, missing_db_env_vars
 from diracx.routers.access_policies import BaseAccessPolicy, check_permissions
 
 from .fastapi_classes import DiracFastAPI, DiracxRouter
@@ -150,7 +152,6 @@ def create_app_inner(
         all_access_policies_used
     )
 
-    fail_startup = True
     # Add the SQL DBs to the application
     available_sql_db_classes: set[type[BaseSQLDB]] = set()
     sql_db_instances: dict[type[BaseSQLDB], BaseSQLDB] = {}
@@ -187,14 +188,9 @@ def create_app_inner(
                 app.dependency_overrides[sql_db_class.no_transaction] = partial(
                     db_no_transaction, sql_db
                 )
-
-            # At least one DB works, so we do not fail the startup
-            fail_startup = False
         except Exception:
+            # Fatal only if an enabled router uses it, which is checked below
             logger.exception("Failed to initialize DB %s", db_name)
-
-    if fail_startup:
-        raise Exception("No SQL database could be initialized, aborting")
 
     # Instantiate the cacheable sources and override their create methods,
     # mirroring the SQL DB wiring above. A single instance is used for each
@@ -202,14 +198,7 @@ def create_app_inner(
     # made from the highest priority class but, as for the DBs, the override
     # is registered for every implementation class so that vanilla DiracX
     # routers get an instance of the extension's source.
-    source_classes_by_name: dict[str, list[type[AsyncCacheableSource]]] = {}
-    for entry_point in select_from_extension(
-        group=DiracEntryPoint.RESOURCE_STATUS_SOURCES
-    ):
-        # Entry points are yielded in priority order, highest first
-        source_classes_by_name.setdefault(entry_point.name, []).append(
-            entry_point.load()
-        )
+    source_classes_by_name = _cacheable_source_classes()
     for source_name, source_classes in source_classes_by_name.items():
         source_db = sql_db_instances.get(source_classes[0].db_class)
         if source_db is None:
@@ -268,34 +257,15 @@ def create_app_inner(
                     f"Cannot enable {system_name=} as it requires {cls=}"
                 )
 
-        # Ensure required DBs are available
-        missing_sql_dbs = (
-            set(find_dependents(router, BaseSQLDB)) - available_sql_db_classes
+        # Ensure the DBs it uses, directly or through cacheable sources, are
+        # available: a cacheable source is wired iff its DB is
+        missing_dbs = _router_db_classes(router, source_classes_by_name) - (
+            available_sql_db_classes | available_os_db_classes
         )
-
-        if missing_sql_dbs:
+        if missing_dbs:
             raise NotImplementedError(
-                f"Cannot enable {system_name=} as it requires {missing_sql_dbs=}"
+                f"Cannot enable {system_name=}: " + _describe_missing_dbs(missing_dbs)
             )
-        missing_os_dbs = (
-            set(find_dependents(router, BaseOSDB))  # type: ignore[type-abstract]
-            - available_os_db_classes
-        )
-        if missing_os_dbs:
-            raise NotImplementedError(
-                f"Cannot enable {system_name=} as it requires {missing_os_dbs=}"
-            )
-
-        # Ensure required cacheable sources have been wired, i.e. that the
-        # database they read from is available
-        for source_cls in find_dependents(
-            router,
-            AsyncCacheableSource,  # type: ignore[type-abstract]
-        ):
-            if source_cls.create not in app.dependency_overrides:
-                raise NotImplementedError(
-                    f"Cannot enable {system_name=} as it requires {source_cls=}"
-                )
 
         # Add the router to the application
         dependencies = []
@@ -354,6 +324,80 @@ def create_app_inner(
     return app
 
 
+def _describe_missing_dbs(
+    db_classes: Iterable[type[BaseSQLDB] | type[BaseOSDB]],
+) -> str:
+    """Explain why the DBs required by a router are not available."""
+    env_vars: dict[str, None] = {}
+    unregistered = []
+    for db_class in sorted(db_classes, key=lambda x: x.__name__):
+        if env_var := db_env_var(db_class):
+            env_vars[env_var] = None
+        else:
+            unregistered.append(db_class.__name__)
+    lines = []
+    if env_vars:
+        lines.append(
+            "it requires DBs that have no URL or failed to initialise "
+            "(see the errors logged above):"
+        )
+        lines.extend(env_vars)
+    if unregistered:
+        lines.append("it requires DBs that are not registered as entry points:")
+        lines.extend(unregistered)
+    return "\n ".join(lines)
+
+
+def _cacheable_source_classes() -> dict[str, list[type[AsyncCacheableSource]]]:
+    """Return the classes of each cacheable source, highest priority first."""
+    source_classes_by_name: dict[str, list[type[AsyncCacheableSource]]] = {}
+    for entry_point in select_from_extension(
+        group=DiracEntryPoint.RESOURCE_STATUS_SOURCES
+    ):
+        # Entry points are yielded in priority order, highest first
+        source_classes_by_name.setdefault(entry_point.name, []).append(
+            entry_point.load()
+        )
+    return source_classes_by_name
+
+
+def _router_db_classes(
+    router: APIRouter,
+    source_classes_by_name: dict[str, list[type[AsyncCacheableSource]]],
+) -> set[type[BaseSQLDB] | type[BaseOSDB]]:
+    """Return the DBs a router uses, directly or through cacheable sources.
+
+    A cacheable source reads from the DB of its highest priority class, as
+    this is the one create_app_inner wires.
+    """
+    preferred_sources = {
+        source_cls: source_classes[0]
+        for source_classes in source_classes_by_name.values()
+        for source_cls in source_classes
+    }
+    db_classes: set[type[BaseSQLDB] | type[BaseOSDB]] = {
+        *find_dependents(router, BaseSQLDB),
+        *find_dependents(router, BaseOSDB),  # type: ignore[type-abstract]
+    }
+    for source_cls in find_dependents(
+        router,
+        AsyncCacheableSource,  # type: ignore[type-abstract]
+    ):
+        db_classes.add(
+            cast(
+                type[BaseSQLDB], preferred_sources.get(source_cls, source_cls).db_class
+            )
+        )
+    return db_classes
+
+
+def _disable_hint(service: str, factory_settings: FactorySettings) -> str:
+    """Tell how to disable a service, if it belongs to a system."""
+    if (system := service_system(service)) not in factory_settings.enabled_systems:
+        return "cannot be disabled"
+    return f"{system_env_name(system)}=false"
+
+
 def create_app() -> DiracFastAPI:
     """Load enabled services and settings, then create the application.
 
@@ -366,17 +410,28 @@ def create_app() -> DiracFastAPI:
     discovered from the enabled service routers before the application is
     assembled.
 
+    We refuse to start if an enabled route uses a DB, directly or through
+    a cacheable source, that has no URL. The DBs that only disabled systems
+    use need none.
+
     Returns:
         The configured DiracX FastAPI application.
 
     Raises:
+        MissingDBURLError: Listing, for each enabled service, the variables
+            of the DBs it uses that have no URL.
         NotImplementedError: If a required service or access-policy
             implementation cannot be found.
     """
+    factory_settings = FactorySettings()
+    database_urls = BaseSQLDB.available_urls()
+    os_database_conn_kwargs = BaseOSDB.available_urls()
+    source_classes_by_name = _cacheable_source_classes()
+
     # Load all available routers
     enabled_systems = set()
     settings_classes = set()
-    factory_settings = FactorySettings()
+    missing_by_system: dict[str, set[str]] = {}
     for entry_point in select_from_extension(group=DiracEntryPoint.SERVICES):
         enabled = factory_settings.enabled_systems.get(
             service_system(entry_point.name), True
@@ -385,6 +440,15 @@ def create_app() -> DiracFastAPI:
         if not enabled:
             continue
         router: APIRouter = entry_point.load()
+        # Only the highest priority router of a system is mounted
+        if entry_point.name not in enabled_systems and (
+            env_vars := missing_db_env_vars(
+                _router_db_classes(router, source_classes_by_name),
+                database_urls,
+                os_database_conn_kwargs,
+            )
+        ):
+            missing_by_system[entry_point.name] = env_vars
         enabled_systems.add(entry_point.name)
         dependencies = set(find_dependents(router, ServiceSettingsBase))
         logger.debug("Found dependencies for %r: enabled=%s", entry_point, dependencies)
@@ -395,6 +459,17 @@ def create_app() -> DiracFastAPI:
         sorted(n for n, e in factory_settings.enabled_systems.items() if e),
         sorted(n for n, e in factory_settings.enabled_systems.items() if not e),
     )
+
+    if missing_by_system:
+        raise MissingDBURLError(
+            "Enabled services use DBs without a URL, please set:\n "
+            + "\n ".join(
+                f"{service} ({_disable_hint(service, factory_settings)}): "
+                f"{', '.join(sorted(env_vars))}"
+                for service, env_vars in sorted(missing_by_system.items())
+            ),
+            sorted(set().union(*missing_by_system.values())),
+        )
 
     # Load settings classes required by the routers
     all_service_settings = [settings_class() for settings_class in settings_classes]
@@ -417,8 +492,8 @@ def create_app() -> DiracFastAPI:
     return create_app_inner(
         enabled_systems=enabled_systems,
         all_service_settings=all_service_settings,
-        database_urls=BaseSQLDB.available_urls(),
-        os_database_conn_kwargs=BaseOSDB.available_urls(),
+        database_urls=database_urls,
+        os_database_conn_kwargs=os_database_conn_kwargs,
         config_source=ConfigSource.create(),
         all_access_policies=all_access_policies,
     )
