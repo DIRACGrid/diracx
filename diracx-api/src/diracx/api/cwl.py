@@ -19,12 +19,16 @@ __all__ = ["pack"]
 import contextlib
 import json
 import urllib.parse
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import cwl_utils.pack
 import cwl_utils.utils
+from cwl_utils.parser import LoadingOptions, load_document_by_uri
+from schema_salad.exceptions import ValidationException
+from schema_salad.fetcher import DefaultFetcher
 
 from diracx.core.cwl import check_self_contained
 
@@ -45,14 +49,18 @@ def pack(path: str | Path) -> dict[str, Any]:
         which the services require.
 
     Raises:
-        ValueError: If the files refer to anything but local files, import a
-            list into a list, or hold a number JSON cannot carry.
+        ValueError: If a file is not a valid CWL process, naming it; or if
+            the files refer to anything but local files, import a list into
+            a list, or hold a number JSON cannot carry.
         diracx.core.cwl.NotSelfContainedError: If the packed document still
             needs something from outside itself, such as a ``File`` given by
             path.
     """
+    path = Path(path).resolve()
+    # cwl-utils packs without checking the files
+    _validate(path, set())
     with _local_files_only():
-        packed = cwl_utils.pack.pack(str(Path(path).resolve()))
+        packed = cwl_utils.pack.pack(str(path))
     try:
         # As plain JSON, which is what is submitted
         document = json.loads(json.dumps(packed, allow_nan=False))
@@ -62,6 +70,52 @@ def pack(path: str | Path) -> dict[str, Any]:
     document = _expand_prefixes(document, document.get("$namespaces") or {})
     check_self_contained(document)
     return document
+
+
+def _validate(path: Path, seen: set[Path]) -> None:
+    """Check a file and each file it runs with the cwl-utils parser.
+
+    The parser checks only the file it is given: a ``run`` naming another
+    file is left as its URI.
+    """
+    if path in seen:
+        return
+    seen.add(path)
+    try:
+        process = load_document_by_uri(path, LoadingOptions(fetcher=_LocalOnly()))
+    except ValidationException as exc:
+        raise ValueError(f"{path}: {exc}") from None
+    for run in _runs(process):
+        url = urllib.parse.urlsplit(run)
+        if url.scheme != "file":
+            raise ValueError(f"{path}: {run}: only local files can be packed")
+        _validate(Path(urllib.request.url2pathname(url.path)), seen)
+
+
+def _runs(process: Any) -> Iterator[str]:
+    """The URIs of the files a process's steps run, however deep inline."""
+    for step in getattr(process, "steps", None) or []:
+        if isinstance(step.run, str):
+            yield step.run
+        else:
+            yield from _runs(step.run)
+
+
+class _LocalOnly(DefaultFetcher):
+    """A fetcher for the cwl-utils parser that reads only local files."""
+
+    def __init__(self) -> None:
+        super().__init__({}, None)
+
+    def fetch_text(self, url: str, content_types: list[str] | None = None) -> str:
+        if urllib.parse.urlsplit(url).scheme not in ("", "file"):
+            raise ValidationException(f"{url}: only local files can be packed")
+        return super().fetch_text(url, content_types)
+
+    def check_exists(self, url: str) -> bool:
+        if urllib.parse.urlsplit(url).scheme not in ("", "file"):
+            raise ValidationException(f"{url}: only local files can be packed")
+        return super().check_exists(url)
 
 
 @contextlib.contextmanager

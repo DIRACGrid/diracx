@@ -8,11 +8,13 @@ fixtures.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import urllib.request
 from pathlib import Path
 
 import pytest
+import requests
 
 from diracx.api.cwl import pack
 from diracx.core.cwl import NotSelfContainedError
@@ -195,9 +197,61 @@ def test_nothing_but_local_files_is_read(tmp_path, monkeypatch):
         raise AssertionError("pack tried to fetch a URL")
 
     monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(requests.Session, "request", refuse)
     path = write(tmp_path, "wf.cwl", workflow("https://example.org/gauss.cwl"))
     with pytest.raises(ValueError, match="only local files"):
         pack(path)
+
+
+def test_an_imported_map_of_hints_arrives_as_written(tmp_path):
+    write(tmp_path, "gauss.cwl", TOOL)
+    write(
+        tmp_path,
+        "hints.yml",
+        "dirac:Workgraph: {schema_version: '1.0', type: MCSimulation}\n",
+    )
+    text = workflow().replace(
+        """hints:
+  - class: dirac:Workgraph
+    schema_version: '1.0'
+    type: MCSimulation
+""",
+        "hints: {$import: hints.yml}\n",
+        1,
+    )
+    document = pack(write(tmp_path, "wf.cwl", text))
+    assert hint(document, f"{DIRAC}Workgraph") == {
+        "class": f"{DIRAC}Workgraph",
+        "schema_version": "1.0",
+        "type": "MCSimulation",
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- a list\n",
+        "a scalar\n",
+        "",
+        "cwlVersion: v1.2\nclass: Workflow\nsteps: 3\ninputs: []\noutputs: []\n",
+    ],
+)
+def test_a_file_that_is_not_a_cwl_process_is_refused(tmp_path, text):
+    path = write(tmp_path, "wf.cwl", text)
+    with pytest.raises(ValueError, match=re.escape(str(path))):
+        pack(path)
+
+
+def test_a_run_file_that_is_not_a_cwl_process_is_refused(tmp_path):
+    """The parser reads only the file it is given; pack reads each run too."""
+    run = write(tmp_path, "gauss.cwl", TOOL.replace("inputs:\n", "inputs: 3\nx:\n"))
+    with pytest.raises(ValueError, match=re.escape(str(run))):
+        pack(write(tmp_path, "wf.cwl", workflow()))
+
+
+def test_a_missing_run_file_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="gauss.cwl"):
+        pack(write(tmp_path, "wf.cwl", workflow()))
 
 
 def test_an_imported_list_of_hints_is_refused(tmp_path):

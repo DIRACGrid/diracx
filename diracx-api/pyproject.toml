@@ -18,6 +18,7 @@ dependencies = [
     "diracx-client",
     "diracx-core",
     "httpx2",
+    "schema-salad >=8.10",
     "zstandard",
 ]
 dynamic = ["version"]

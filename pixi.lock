@@ -25989,6 +25989,7 @@ packages:
   - diracx-client
   - diracx-core
   - httpx2
+  - schema-salad>=8.10
   - zstandard
   - diracx-testing ; extra == 'testing'
   requires_python: '>=3.11'
