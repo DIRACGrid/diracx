@@ -3,7 +3,7 @@ class: CommandLineTool
 baseCommand: [lb-run, Gauss]
 inputs:
   - id: seed
-    type: [File, string]
+    type: {type: array, items: [File, string]}
     inputBinding: {position: 1}
 outputs:
   - id: sim-files

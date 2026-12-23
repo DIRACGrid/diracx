@@ -59,10 +59,13 @@
         "inputs": [
           {
             "id": "seed",
-            "type": [
-              "File",
-              "string"
-            ],
+            "type": {
+              "type": "array",
+              "items": [
+                "File",
+                "string"
+              ]
+            },
             "inputBinding": {
               "position": 1
             }
