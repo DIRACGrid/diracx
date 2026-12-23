@@ -59,6 +59,12 @@ Enable the resource-status system
 
 Enable the transformations system
 
+#### `DIRACX_SERVICE_TRANSFORMATIONS_ENABLED`
+
+*Optional*, default value: `True`
+
+Enable the TRANSFORMATIONS router
+
 ### `OPENSEARCH_DBS`
 
 *Optional*
