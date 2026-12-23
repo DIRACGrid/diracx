@@ -29,11 +29,13 @@ in.
     Publish the image and name it with `dockerPull` (a registry image, or an
     unpacked image on CVMFS) or `dockerImageId`.
 - **No `Operation`:** it declares inputs and outputs but nothing to run.
-- **At most 256 kB per `$graph` entry and 1 MiB for the document**, in
-    canonical JSON. A document without `$graph`, as `pack` makes, is one
-    entry, so the whole of it is held to 256 kB. A year of LHCb submissions peaks below 20 kB; large data
-    belongs in a sandbox or a `File` input. The document limit also bounds
-    each stored process, an entry with everything it runs.
+- **At most 256 kB per process and 1 MiB for the document**, in canonical
+    JSON. Each process, a `$graph` entry or one inline in a step's `run`, is
+    measured without the inline processes it runs, which are held to the
+    limit on their own; how the document is laid out does not change what
+    fits. A year of LHCb submissions peaks below 20 kB; large data belongs in
+    a sandbox or a `File` input. The document limit also bounds each stored
+    process, a process with everything it runs.
 - **Requirements and hints given as a list or map of objects.** The policy
     does not rely on the schema having been validated, so it refuses what it
     cannot read rather than fail on it.
