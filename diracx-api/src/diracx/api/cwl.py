@@ -60,7 +60,11 @@ def pack(path: str | Path) -> dict[str, Any]:
     # cwl-utils packs without checking the files
     _validate(path, set())
     with _local_files_only():
-        packed = cwl_utils.pack.pack(str(path))
+        try:
+            packed = cwl_utils.pack.pack(str(path))
+        except RuntimeError as exc:
+            # What the parser accepts but the packer cannot resolve
+            raise ValueError(f"{path}: cwl-utils cannot pack it: {exc}") from None
     try:
         # As plain JSON, which is what is submitted
         document = json.loads(json.dumps(packed, allow_nan=False))

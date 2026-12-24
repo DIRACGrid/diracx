@@ -249,6 +249,15 @@ def test_a_run_file_that_is_not_a_cwl_process_is_refused(tmp_path):
         pack(write(tmp_path, "wf.cwl", workflow()))
 
 
+def test_a_file_cwl_utils_cannot_pack_is_refused(tmp_path):
+    # The parser accepts a prefixed type, which the packer cannot resolve
+    path = write(
+        tmp_path, "gauss.cwl", TOOL.replace("type: string", "type: cwl:string", 1)
+    )
+    with pytest.raises(ValueError, match=re.escape(str(path))):
+        pack(path)
+
+
 def test_a_missing_run_file_is_refused(tmp_path):
     with pytest.raises(ValueError, match="gauss.cwl"):
         pack(write(tmp_path, "wf.cwl", workflow()))
