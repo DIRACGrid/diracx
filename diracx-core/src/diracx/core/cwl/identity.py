@@ -136,18 +136,18 @@ def _problems(document: dict[str, Any]) -> list[str]:
             if colon and prefix in prefixes:
                 problems.append(
                     f"{entry_id}: {name!r} at {path} uses the $namespaces prefix "
-                    f"{prefix!r}; write the full IRI, as cwltool --pack does"
+                    f"{prefix!r}; write the full IRI (diracx.api.cwl.pack does so for "
+                    "keys and classes)"
                 )
             elif colon and prefix in BUILTIN_PREFIXES:
                 problems.append(
                     f"{entry_id}: {name!r} at {path} spells a CWL name with the "
-                    f"built-in prefix {prefix!r}; write it bare, as cwltool "
-                    "--pack does"
+                    f"built-in prefix {prefix!r}; write it bare in the CWL file"
                 )
             elif name.startswith(CWL_NAMESPACES):
                 problems.append(
                     f"{entry_id}: {name!r} at {path} spells a CWL name as an IRI; "
-                    "write it bare, as cwltool --pack does"
+                    "write it bare in the CWL file"
                 )
         for path, run in _runs(process):
             if isinstance(run, dict):
