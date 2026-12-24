@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +135,44 @@ def test_single_process_document():
     assert compiled.stripped_spec["steps"]["echo"]["run"] == format_reference(
         t.process_id
     )
+
+
+@pytest.mark.parametrize("name", ["simulation", "data-processing", "parameters-only"])
+def test_what_pack_submits_compiles_as_cwltool_packs_it(name):
+    """What ``diracx.api.cwl.pack`` submits compiles as the ``$graph`` does.
+
+    ``<name>.packed.json`` is what it makes of the sources of ``<name>.cwl``,
+    as diracx-api's ``test_cwl.py`` checks.
+    """
+    packed = compile_workgraph(
+        json.loads((EXAMPLES / f"{name}.packed.json").read_text())
+    )
+    graph = compile_workgraph(load(f"{name}.cwl"))
+    fields = (
+        "type",
+        "packer",
+        "packer_args",
+        "feeder",
+        "feeder_args",
+        "annotations",
+        "requirements_template_id",
+    )
+    t = packed.transformation
+    assert {f: getattr(t, f) for f in fields} == {
+        f: getattr(graph.transformation, f) for f in fields
+    }
+    assert packed.type == graph.type
+    assert packed.requirements_templates == graph.requirements_templates
+    # The step's process is inline, and stored as its own document
+    (stored,) = packed.processes.values()
+    assert entry_identity(stored) == t.process_id
+    (step,) = _steps_of(packed.stripped_spec)
+    assert step["run"] == format_reference(t.process_id)
+
+
+def _steps_of(process: dict[str, Any]) -> list[dict[str, Any]]:
+    steps = process["steps"]
+    return list(steps.values()) if isinstance(steps, dict) else steps
 
 
 def test_identifiers_are_minted_per_compilation():

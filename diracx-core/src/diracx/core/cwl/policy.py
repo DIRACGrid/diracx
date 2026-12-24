@@ -48,8 +48,8 @@ ALLOWED_HINTS = ALLOWED_REQUIREMENTS | {
 }
 
 # DiracX's own classes (``dirac:Transformation``…), accepted as hints only.
-# cwltool --pack writes them with the prefix expanded, and
-# check_self_contained refuses them written with it.
+# pack writes them with the prefix expanded, and check_self_contained
+# refuses them written with it.
 # TODO: any class under the namespace is accepted for now; list the classes
 # DiracX defines once they are settled.
 DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
@@ -60,8 +60,10 @@ DIRAC_NAMESPACE = "https://diracgrid.org/cwl#"
 # with a container engine acts on a DockerRequirement hint.
 UNSUPPORTED_DOCKER_FIELDS = ("dockerFile", "dockerImport", "dockerLoad")
 
-# Largest canonical form of one $graph entry. A year of LHCb submissions
-# peaks below 20 kB; large data belongs in a sandbox, not in the document.
+# Largest canonical form of one process, a $graph entry or inline, without the
+# inline processes its steps run, which are held to it on their own. A year of
+# LHCb submissions peaks below 20 kB; large data belongs in a sandbox, not in
+# the document.
 MAX_PROCESS_BYTES = 256 * 1024
 
 # Largest canonical form of the whole document. It also bounds each stored
@@ -90,14 +92,8 @@ def check_policy(document: dict[str, Any]) -> None:
             ``$graph`` entry (or the step running an inline body) it is in.
     """
     check_document_size(document)
-    problems = []
+    problems: list[str] = []
     for entry_id, entry in _graph(document).items():
-        size = len(canonical_json_bytes(entry))
-        if size > MAX_PROCESS_BYTES:
-            problems.append(
-                f"{entry_id} is {size} bytes, more than {MAX_PROCESS_BYTES}; "
-                "move large content into a sandbox or File input"
-            )
         problems.extend(_problems(entry_id, entry))
     if problems:
         raise PolicyViolationError("; ".join(problems))
@@ -132,6 +128,12 @@ def check_document_size(document: Any) -> None:
 
 def _problems(name: str, process: dict[str, Any], depth: int = 0) -> Iterator[str]:
     """What is wrong with a process and the inline bodies its steps run."""
+    size = _size(process)
+    if size > MAX_PROCESS_BYTES:
+        yield (
+            f"{name} is {size} bytes, more than {MAX_PROCESS_BYTES}; "
+            "move large content into a sandbox or File input"
+        )
     yield from (f"{name} {problem}" for problem in _check(process))
     for step in _steps(process) or []:
         if not isinstance(step.get("run"), dict):
@@ -145,6 +147,22 @@ def _problems(name: str, process: dict[str, Any], depth: int = 0) -> Iterator[st
         else:
             inline = f"the inline process of step {step.get('id', '?')}"
             yield from _problems(inline, step["run"], depth + 1)
+
+
+def _size(process: dict[str, Any]) -> int:
+    """The canonical size of a process, without the inline bodies it runs."""
+
+    def without_body(step: Any) -> Any:
+        if isinstance(step, dict) and isinstance(step.get("run"), dict):
+            return {**step, "run": None}
+        return step
+
+    steps = process.get("steps")
+    if isinstance(steps, list):
+        process = {**process, "steps": [without_body(s) for s in steps]}
+    elif isinstance(steps, dict):
+        process = {**process, "steps": {k: without_body(v) for k, v in steps.items()}}
+    return len(canonical_json_bytes(process))
 
 
 def _check(process: dict[str, Any]) -> Iterator[str]:

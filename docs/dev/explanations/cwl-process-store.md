@@ -50,7 +50,7 @@ submission (`compile_workgraph`) runs it before reading anything else:
     need fetching, whether by the services or by a runner.
 3. **Policy** (`check_policy`): only requirements and hints every backend can
     honour, no image built or fetched on the worker node, no abstract
-    `Operation`, at most 256 kB per entry and 1 MiB for the document
+    `Operation`, at most 256 kB per process and 1 MiB for the document
     ([CWL submission policy](cwl-submission-policy.md)).
 
 Then `store_process(db, document, entry_id)` stores what one entry runs; the

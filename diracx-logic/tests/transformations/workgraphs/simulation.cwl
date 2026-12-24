@@ -39,7 +39,7 @@ $graph:
     baseCommand: [lb-run, Gauss]
     inputs:
       - id: '#gauss.cwl/seed'
-        type: [File, string]
+        type: {type: array, items: [File, string]}
         inputBinding: {position: 1}
     outputs:
       - id: '#gauss.cwl/sim-files'

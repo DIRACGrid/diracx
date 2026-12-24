@@ -95,6 +95,31 @@ def test_oversized_processes_are_refused():
         check_policy(tool(arguments=["x" * MAX_PROCESS_BYTES]))
 
 
+def test_each_inline_process_is_held_to_the_limit_on_its_own():
+    # Together more than one process may be, but each within it
+    big = MAX_PROCESS_BYTES * 3 // 4
+    document = workflow(tool(id="#t0", arguments=["x" * big]))
+    document["steps"].append(
+        {
+            "id": "#main/s1",
+            "run": tool(id="#t1", arguments=["x" * big]),
+            "in": [],
+            "out": [],
+        }
+    )
+    check_policy(document)
+
+
+def test_an_oversized_inline_process_is_refused():
+    document = workflow(tool(id="#t0", arguments=["x" * MAX_PROCESS_BYTES]))
+    with pytest.raises(
+        PolicyViolationError,
+        match="the inline process of step #main/s0 is .* bytes.*sandbox",
+    ) as e:
+        check_policy(document)
+    assert "#main is" not in str(e.value)
+
+
 def test_oversized_documents_are_refused():
     # Each entry is within its own limit, but not all of them together
     entries = [
