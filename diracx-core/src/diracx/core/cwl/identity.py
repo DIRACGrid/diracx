@@ -1,12 +1,14 @@
 """Content identity of packed CWL processes (DX-ADR-004, DX-ADR-007).
 
-The client submits a document packed by ``cwltool --pack``: a ``$graph`` of
-processes, each step's ``run`` naming another entry (``#gauss.cwl``) or
-holding an inline body. A process is identified by :func:`hash_json` of the
-process as submitted, with each ``run`` replaced by its child's identity, so
-a workflow's identity covers its children's (a Merkle tree). Nothing is
-normalised: the same files packed by another cwltool version, or with an
-edited ``doc``, get another identity, which only costs a duplicate row.
+The client submits a document packed by ``diracx.api.cwl.pack``: one
+process, each step's ``run`` holding the process it runs inline. A ``$graph``
+of processes, as ``cwltool --pack`` makes, each step's ``run`` naming another
+entry (``#gauss.cwl``) or holding an inline body, is read too. A process is
+identified by :func:`hash_json` of the process as submitted, with each
+``run`` replaced by its child's identity, so a workflow's identity covers its
+children's (a Merkle tree). Nothing is normalised: the same files packed by
+another cwl-utils version, or with an edited ``doc``, get another identity,
+which only costs a duplicate row.
 
 :func:`check_self_contained` makes sure that a document needs nothing from
 outside itself, so that neither the services nor a runner fetch anything.
@@ -28,19 +30,26 @@ PROCESS_CLASSES = frozenset(
 )
 # CWL's own prefixes, bound in every document without $namespaces, and the
 # namespaces of its names: a runner reads cwl:File, or File's IRI, as File.
-# cwltool --pack writes CWL names bare, so only that spelling is accepted, and
-# a check made on a bare name cannot be passed by another spelling of it.
+# Only the bare spelling of CWL names is accepted, so that a check made on a
+# bare name cannot be passed by another spelling of it.
 BUILTIN_PREFIXES = frozenset({"cwl", "sld", "dct", "rdf", "rdfs", "xsd"})
 CWL_NAMESPACES = ("https://w3id.org/cwl/cwl#", "https://w3id.org/cwl/salad#")
 # The only "$" keys a document may carry, at its top level, and all a $graph
-# document may carry there: what cwltool --pack writes. $schemas is refused:
-# a runner fetches the schemas it names.
+# document may carry there. $schemas is refused: a runner fetches the
+# schemas it names.
 TOP_LEVEL_KEYS = frozenset({"$graph", "$namespaces", "cwlVersion"})
-# How deep inline run bodies may nest. cwltool --pack makes an entry of every
-# process a step runs, so real documents nest none or a handful; without a
-# bound, a small document could nest enough of them to exhaust the stack of
-# whatever walks it.
+# How deep inline run bodies may nest. Real documents nest as deep as their
+# files run one another, a handful at most; without a bound, a small document
+# could nest enough of them to exhaust the stack of whatever walks it.
 MAX_INLINE_DEPTH = 32
+# How deep a submitted document may nest, counted as MySQL's JSON_DEPTH
+# counts it. Every stored row (a Processes row, a StrippedSpec) is the
+# document or a part of it, so none nests deeper, and the bound is below what
+# the databases refuse: MariaDB checks that a JSON column is valid JSON, which
+# fails from 32 levels deep, and MySQL's JSON type refuses more than 100.
+# Real processes nest about 10 deep. It also bounds every walk over the
+# document, so none of them can exhaust the stack.
+MAX_JSON_DEPTH = 30
 
 
 class NotSelfContainedError(ValueError):
@@ -78,7 +87,7 @@ def check_self_contained(document: dict[str, Any]) -> None:
     """Refuse a packed document that needs anything from outside itself.
 
     Args:
-        document: A packed CWL document, as made by ``cwltool --pack``.
+        document: A packed CWL document, as made by ``diracx.api.cwl.pack``.
 
     Raises:
         NotSelfContainedError: Naming everything found: a ``$graph`` entry
@@ -86,28 +95,49 @@ def check_self_contained(document: dict[str, Any]) -> None:
             the document's ``$graph`` and ``$namespaces``, or in a ``$graph``
             document any other top-level key; a key or string starting with a
             prefix of ``$namespaces`` and a colon, the only strings a binding
-            can change, which ``cwltool --pack`` expands wherever CWL resolves
-            them and an identity does not cover; a CWL name spelled other
+            can change, which ``pack`` writes as full IRIs in keys and classes,
+            and an identity does not cover; a CWL name spelled other
             than bare, with a built-in prefix (``cwl:File``) or as an IRI,
             which a check on the bare name would miss; a ``run`` that is not
             an entry of the ``$graph`` or an inline body;
             a ``File`` or ``Directory`` given by ``path`` or ``location``,
-            which ``cwltool --pack`` writes as the submitter's absolute path
-            or keeps as a URL, instead of inline ``contents`` or ``listing``.
-        ValueError: If it is not a CWL v1.2 document, or a process in it
-            declares another version; if it does not have the shape of a
+            which names a path on the submitter's machine or a URL, instead
+            of inline ``contents`` or ``listing``.
+        ValueError: If it is nested more than :data:`MAX_JSON_DEPTH` levels
+            deep; if it is not a CWL v1.2 document, or a process in it
+            declares another version; or if it does not have the shape of a
             packed document: ``$graph`` is not a list of processes,
             ``$namespaces`` is not a map, or ``steps`` are not a list or map
-            of objects; or if it is nested too deeply to be read, inline
-            ``run`` bodies more than :data:`MAX_INLINE_DEPTH` deep.
+            of objects.
     """
-    try:
-        problems = _problems(document)
-    except RecursionError:
-        # Whatever is nested, nothing below could walk it either
-        raise ValueError("the document is nested too deeply to be read") from None
+    depth = json_depth(document)
+    if depth > MAX_JSON_DEPTH:
+        raise ValueError(
+            f"the document is nested {depth} levels deep, more than the "
+            f"{MAX_JSON_DEPTH} accepted"
+        )
+    problems = _problems(document)
     if problems:
         raise NotSelfContainedError("; ".join(problems))
+
+
+def json_depth(value: Any) -> int:
+    """How deep a JSON value nests, as MySQL's ``JSON_DEPTH`` counts it.
+
+    A scalar, or an empty array or object, is 1 deep; an array or object is
+    one deeper than its deepest member. Walks without recursing, so any value
+    can be measured.
+    """
+    deepest = 0
+    stack = [(value, 1)]
+    while stack:
+        value, depth = stack.pop()
+        deepest = max(deepest, depth)
+        if isinstance(value, dict):
+            stack.extend((member, depth + 1) for member in value.values())
+        elif isinstance(value, list):
+            stack.extend((member, depth + 1) for member in value)
+    return deepest
 
 
 def _problems(document: dict[str, Any]) -> list[str]:
@@ -135,18 +165,18 @@ def _problems(document: dict[str, Any]) -> list[str]:
             if colon and prefix in prefixes:
                 problems.append(
                     f"{entry_id}: {name!r} at {path} uses the $namespaces prefix "
-                    f"{prefix!r}; write the full IRI, as cwltool --pack does"
+                    f"{prefix!r}; write the full IRI (diracx.api.cwl.pack does so for "
+                    "keys and classes)"
                 )
             elif colon and prefix in BUILTIN_PREFIXES:
                 problems.append(
                     f"{entry_id}: {name!r} at {path} spells a CWL name with the "
-                    f"built-in prefix {prefix!r}; write it bare, as cwltool "
-                    "--pack does"
+                    f"built-in prefix {prefix!r}; write it bare in the CWL file"
                 )
             elif name.startswith(CWL_NAMESPACES):
                 problems.append(
                     f"{entry_id}: {name!r} at {path} spells a CWL name as an IRI; "
-                    "write it bare, as cwltool --pack does"
+                    "write it bare in the CWL file"
                 )
         for path, run in _runs(process):
             if isinstance(run, dict):
@@ -309,7 +339,7 @@ def _graph(
     if "$graph" in document:
         entries, default_id = document["$graph"], None
     else:
-        # cwltool --pack writes a process that runs nothing as itself
+        # A single process, as pack makes, is its own entry
         entries = [{k: v for k, v in document.items() if k not in TOP_LEVEL_KEYS}]
         default_id = "#main"
     if not isinstance(entries, list):

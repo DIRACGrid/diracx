@@ -229,3 +229,20 @@ def test_an_oversized_document_is_refused_before_it_is_validated(packed, monkeyp
     entry(packed, "#merge.cwl")["doc"] = "x" * (1024 * 1024)
     with pytest.raises(PolicyViolationError, match="more than 1048576"):
         check_submission(packed)
+
+
+def test_a_document_nested_too_deeply_is_refused_before_it_is_validated(
+    packed, monkeypatch
+):
+    """cwl-utils recurses: it never sees a document deeper than the bound."""
+
+    def validate(document):
+        raise AssertionError("a document too deep was validated")
+
+    monkeypatch.setattr(processes, "validate_packed", validate)
+    value = "x"
+    for _ in range(5000):
+        value = {"a": value}
+    entry(packed, "#merge.cwl")["doc"] = value
+    with pytest.raises(PolicyViolationError, match="more than the 30 accepted"):
+        check_submission(packed)

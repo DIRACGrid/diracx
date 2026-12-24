@@ -41,16 +41,16 @@ submission (`compile_workgraph`) runs it before reading anything else:
     document against the CWL v1.2 schema, from the document already parsed
     and with a fetcher that reads nothing, so a reference to any other file
     or URL is refused. This comes first, so that the checks after it only
-    ever read CWL; only the 1 MiB document size limit
-    (`check_document_size`), which reads any JSON, runs before it, so that
-    the limit also bounds the work validation does. How step inputs are
+    ever read CWL; only the 1 MiB size and 30-level depth limits
+    (`check_document_size`), which read any JSON, run before it, so that
+    they also bound the work validation does. How step inputs are
     wired is not checked yet: cwl-utils' static checker will do that once a
     release includes common-workflow-language/cwl-utils#480.
 2. **Self-contained** (`check_self_contained`): nothing in the document may
     need fetching, whether by the services or by a runner.
 3. **Policy** (`check_policy`): only requirements and hints every backend can
     honour, no image built or fetched on the worker node, no abstract
-    `Operation`, at most 256 kB per entry and 1 MiB for the document
+    `Operation`, at most 256 kB per process and 1 MiB for the document
     ([CWL submission policy](cwl-submission-policy.md)).
 
 Then `store_process(db, document, entry_id)` stores what one entry runs; the
