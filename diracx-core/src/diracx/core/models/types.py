@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
+from typing import TypeAlias
 
 from pydantic import AfterValidator, AwareDatetime
 from typing_extensions import Annotated
+from uuid_utils import UUID
 
 
 def _validate_utc(v: datetime) -> datetime:
@@ -25,3 +28,8 @@ def _validate_utc(v: datetime) -> datetime:
 
 
 UTCDatetime = Annotated[AwareDatetime, AfterValidator(_validate_utc)]
+
+# A UUID of either class, for parameters that accept both: the database
+# binds either kind and returns uuid_utils.UUID, while the pydantic models
+# hold the standard library's
+AnyUUID: TypeAlias = UUID | uuid.UUID

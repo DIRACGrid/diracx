@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 from functools import partial
-from typing import Any, NamedTuple, TypeAlias
+from typing import Any, NamedTuple
 
 from sqlalchemy import Update, bindparam, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -29,6 +29,7 @@ from diracx.core.models.transformation import (
     TransformationStatus,
     WorkgraphStatus,
 )
+from diracx.core.models.types import AnyUUID
 from diracx.core.utils import batched
 from diracx.db.sql.utils import (
     BaseSQLDB,
@@ -55,9 +56,6 @@ from .schema import (
     WorkgraphLog,
     Workgraphs,
 )
-
-# BinaryUUID binds either kind; rows come back as uuid_utils.UUID
-AnyUUID: TypeAlias = UUID | uuid.UUID
 
 
 def _input_hash(lfn: str | None, descriptor: dict[str, Any] | None) -> bytes:

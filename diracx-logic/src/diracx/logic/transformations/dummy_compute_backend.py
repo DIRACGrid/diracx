@@ -16,6 +16,7 @@ from uuid_utils import UUID
 
 from diracx.core.models.search import ScalarSearchOperator, SortDirection
 from diracx.core.models.transformation import ParcelStatus, TransformationKind
+from diracx.core.models.types import AnyUUID
 from diracx.db.sql import TransformationDB
 
 from .parcels import set_parcel_status
@@ -94,7 +95,7 @@ async def submit_to_dummy_backend(
 
 
 async def complete_on_dummy_backend(
-    parcel_id: UUID, *, transformation_db: TransformationDB
+    parcel_id: AnyUUID, *, transformation_db: TransformationDB
 ) -> bool:
     """Simulate the successful completion of one parcel.
 

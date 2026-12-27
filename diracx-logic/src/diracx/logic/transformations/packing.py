@@ -30,9 +30,9 @@ from diracx.core.models.transformation import (
     TransformationKind,
     TransformationStatus,
 )
+from diracx.core.models.types import AnyUUID
 from diracx.core.utils import recursive_merge
 from diracx.db.sql.transformation.db import (
-    AnyUUID,
     NewComputeParcel,
     TransformationDB,
 )
