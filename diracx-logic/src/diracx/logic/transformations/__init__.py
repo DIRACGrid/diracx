@@ -10,6 +10,7 @@ __all__ = [
     "IntegerFeederArgs",
     "InvalidProcessError",
     "PluginKind",
+    "ProcessReplacement",
     "StoredProcess",
     "check_submission",
     "compile_workgraph",
@@ -22,6 +23,7 @@ __all__ = [
     "load_plugin",
     "load_process",
     "pack_transformation",
+    "replace_transformation_process",
     "set_parcel_status",
     "start_workgraph",
     "store_process",
@@ -47,6 +49,7 @@ from .plugins import (
     validate_plugin_args,
 )
 from .processes import StoredProcess, check_submission, load_process, store_process
+from .replacement import ProcessReplacement, replace_transformation_process
 from .validation import InvalidProcessError
 from .workgraphs import (
     CompiledWorkgraph,

@@ -584,6 +584,96 @@ class TransformationDB(BaseSQLDB):
         )
         return {pid: process for pid, process in rows}
 
+    async def lock_transformation_process(
+        self, transformation_id: AnyUUID
+    ) -> tuple[TransformationStatus, bytes] | None:
+        """Lock a compute transformation's row and return what it runs.
+
+        The row stays locked until the transaction ends, so that its status
+        and process cannot change under a caller about to change them.
+
+        Args:
+            transformation_id: The transformation.
+
+        Returns:
+            Its status and process identity, or ``None`` if there is no
+            compute transformation with that id.
+        """
+        row = (
+            await self.conn.execute(
+                select(Transformations.status, ComputeTransformations.process_id)
+                .join(
+                    ComputeTransformations,
+                    ComputeTransformations.transformation_id
+                    == Transformations.transformation_id,
+                )
+                .where(Transformations.transformation_id == transformation_id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        status, process_id = row
+        return status, process_id
+
+    async def replace_transformation_process(
+        self,
+        transformation_id: AnyUUID,
+        old: bytes,
+        new: bytes,
+        *,
+        author: str,
+        message: str,
+        data: dict[str, Any] | None = None,
+    ) -> int:
+        """Point a compute transformation and its undispatched parcels at another process.
+
+        Only ``Unassigned`` parcels running ``old`` change: from ``Reserved``
+        on, a parcel has been or is being handed to a backend, and keeps the
+        process it was created with as the record of what it ran. The change
+        is recorded as a ``ProcessReplaced`` event in ``TransformationLog``,
+        whose data includes how many parcels were repointed.
+
+        Args:
+            transformation_id: The transformation, locked with
+                :meth:`lock_transformation_process`.
+            old: Identity of the process it runs now.
+            new: Identity of the stored process it runs from now on.
+            author: Who made the change.
+            message: Why.
+            data: Event detail.
+
+        Returns:
+            How many parcels were repointed.
+        """
+        await self.conn.execute(
+            update(ComputeTransformations)
+            .where(ComputeTransformations.transformation_id == transformation_id)
+            .values(process_id=new)
+        )
+        unassigned = select(Parcels.parcel_id).where(
+            Parcels.transformation_id == transformation_id,
+            Parcels.status == ParcelStatus.UNASSIGNED,
+        )
+        repointed = await self.conn.execute(
+            update(ComputeParcels)
+            .where(
+                ComputeParcels.parcel_id.in_(unassigned),
+                ComputeParcels.process_id == old,
+            )
+            .values(process_id=new)
+        )
+        await self.conn.execute(
+            insert(TransformationLog).values(
+                transformation_id=transformation_id,
+                event_type="ProcessReplaced",
+                author=author,
+                message=message,
+                data={**(data or {}), "repointed_parcels": repointed.rowcount},
+            )
+        )
+        return repointed.rowcount
+
     async def insert_compute_parcels(
         self,
         transformation_id: AnyUUID,
