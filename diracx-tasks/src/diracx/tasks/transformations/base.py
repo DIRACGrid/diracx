@@ -14,10 +14,7 @@ from typing import ClassVar
 
 from uuid_utils import UUID
 
-from diracx.core.exceptions import (
-    ConfigurationError,
-    InvalidFeederStateError,
-)
+from diracx.core.exceptions import ConfigurationError
 from diracx.tasks.plumbing.base_task import BaseTask
 from diracx.tasks.plumbing.enums import Priority, Size
 from diracx.tasks.plumbing.lock_registry import TRANSFORMATION
@@ -37,7 +34,6 @@ class TransformationRunRetryPolicy(ExponentialBackoff):
 
     permanent_errors: ClassVar[tuple[type[Exception], ...]] = (
         ConfigurationError,
-        InvalidFeederStateError,
         TypeError,
     )
 

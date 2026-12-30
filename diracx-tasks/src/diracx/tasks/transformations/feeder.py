@@ -16,7 +16,10 @@ from typing import Annotated, ClassVar
 
 from uuid_utils import UUID
 
-from diracx.core.exceptions import TransformationNotFoundError
+from diracx.core.exceptions import (
+    InvalidFeederStateError,
+    TransformationNotFoundError,
+)
 from diracx.db.sql import TransformationDB
 from diracx.logic.transformations import (
     feed_transformation,
@@ -27,9 +30,24 @@ from diracx.tasks.plumbing.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
 from diracx.tasks.plumbing.schedules import IntervalSeconds
 
-from .base import TransformationRunTask
+from .base import TransformationRunRetryPolicy, TransformationRunTask
 
 logger = logging.getLogger(__name__)
+
+
+class FeederRetryPolicy(TransformationRunRetryPolicy):
+    """Extend `permanent_errors` to include ``InvalidFeederStateError``.
+
+    A feeder raises ``InvalidFeederStateError`` when it cannot read its stored
+    bookmark, such as when ``feeder_state`` is not in the shape the feeder
+    writes. The bookmark stays the same between attempts, so a retry would
+    fail the same way.
+    """
+
+    permanent_errors = (
+        *TransformationRunRetryPolicy.permanent_errors,
+        InvalidFeederStateError,
+    )
 
 
 @dataclasses.dataclass
@@ -73,6 +91,7 @@ class FeedTransformationTask(TransformationRunTask):
     that no longer exists, does nothing.
     """
 
+    retry_policy = FeederRetryPolicy(base_delay_seconds=30, max_retries=3)
     role: ClassVar[str] = "feeder"
 
     async def execute(

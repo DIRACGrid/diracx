@@ -30,7 +30,7 @@ The code is split across the packages as usual. As with routers, the tasks hold 
 | `diracx-core`  | `diracx.core.models.transformation`, `diracx.core.exceptions` | the proposals (`FeederInput`, `SetFeederState`, `NoMoreFeederInputs`), with the input fields shared with packers in `TransformationInput`; the `Feeder` Protocol, `InvalidFeederStateError` |
 | `diracx-db`    | `TransformationDB`                                            | `list_feedable_transformation_ids`, `get_transformation`, `insert_unassigned_inputs`, `set_feeder_state`, `set_feeder_enabled`                                                              |
 | `diracx-logic` | `diracx.logic.transformations`                                | `list_feedable_transformation_ids`, `feed_transformation`, `write_feeder_proposals`, `load_plugin`, `validate_plugin_args`, and the `Integer` feeder in `feeders/`                          |
-| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, and what it shares with the packer's run task in `base.py`: `TransformationRunTask`, `TransformationRunRetryPolicy`                            |
+| `diracx-tasks` | `diracx.tasks.transformations`                                | `FeederSweepTask`, `FeedTransformationTask`, `FeederRetryPolicy`                                                                                                                            |
 
 ## The sweep
 
@@ -80,7 +80,7 @@ A run that finds a lock held is put back by the worker and tried again 5 seconds
 
 ## Errors and retries
 
-`FeedTransformationTask` is retried with exponential backoff (`TransformationRunRetryPolicy`: up to two retries, after 60 and then 120 seconds), except for errors that would fail the same way on every attempt and need an operator instead:
+`FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`: up to two retries, after 60 and then 120 seconds), except for errors that would fail the same way on every attempt and need an operator instead:
 
 - `ConfigurationError`: no feeder is registered under the name, it cannot be loaded, it does not match the contract, or its arguments do not validate against its model;
 - `InvalidFeederStateError`: the feeder cannot read the stored bookmark;
