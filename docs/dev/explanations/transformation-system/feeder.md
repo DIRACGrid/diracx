@@ -40,7 +40,7 @@ The sweep does no feeding itself. One task per transformation, as DX-ADR-006 ask
 
 ## A feeder run
 
-`FeedTransformationTask` takes the ID of one transformation, as a string since task arguments are serialised with msgpack. It rewrites the ID in the canonical form of its UUID, lower case with hyphens, since its lock keys are built from the string: an ID spelt in upper case, without hyphens or in braces takes the same locks as the sweep's, and a string that is not a UUID raises `ValueError` before any lock is taken. Once it holds its [locks](#locks), it calls `feed_transformation()` from `diracx.logic.transformations` and returns its result. `feed_transformation()`:
+`FeedTransformationTask` derives from `TransformationRunTask`, the base class it shares with the packer's `PackTransformationTask`, which handles the transformation ID, the locks and the retries. It takes the ID of one transformation, as a string since task arguments are serialised with msgpack. It rewrites the ID in the canonical form of its UUID, lower case with hyphens, since its lock keys are built from the string: an ID spelt in upper case, without hyphens or in braces takes the same locks as the sweep's, and a string that is not a UUID raises `ValueError` before any lock is taken. Once it holds its [locks](#locks), it calls `feed_transformation()` from `diracx.logic.transformations` and returns its result. `feed_transformation()`:
 
 1. Reads the transformation again, in a short transaction of its own. Between the sweep and the run the transformation may have left `Active`, or had its feeder unset or disabled; the run then logs why and returns `False` without loading anything. A transformation that does not exist raises `TransformationNotFoundError`, which the task catches: it logs that the transformation no longer exists and returns `False`, a skip rather than a failure.
 2. Loads the plugin named in `Feeder` with `load_plugin()`, from the `diracx.transformation.feeders` entry-point group, which also checks its signature against the `Feeder` Protocol. Loads are cached, so this happens once per worker process.
@@ -80,7 +80,7 @@ A run that finds a lock held is put back by the worker and tried again 5 seconds
 
 ## Errors and retries
 
-`FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`, from 30 seconds, `max_retries=3`), except for errors that would fail the same way on every attempt and need an operator instead:
+`FeedTransformationTask` is retried with exponential backoff (`FeederRetryPolicy`: up to two retries, after 60 and then 120 seconds), except for errors that would fail the same way on every attempt and need an operator instead:
 
 - `ConfigurationError`: no feeder is registered under the name, it cannot be loaded, it does not match the contract, or its arguments do not validate against its model;
 - `InvalidFeederStateError`: the feeder cannot read the stored bookmark;
