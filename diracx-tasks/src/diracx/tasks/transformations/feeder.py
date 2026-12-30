@@ -12,60 +12,24 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from datetime import datetime
-from typing import Annotated
+from typing import Annotated, ClassVar
 
 from uuid_utils import UUID
 
-from diracx.core.exceptions import (
-    ConfigurationError,
-    InvalidFeederStateError,
-    TransformationNotFoundError,
-)
+from diracx.core.exceptions import TransformationNotFoundError
 from diracx.db.sql import TransformationDB
 from diracx.logic.transformations import (
     feed_transformation,
     list_feedable_transformation_ids,
 )
-from diracx.tasks.plumbing.base_task import BaseTask, PeriodicBaseTask
+from diracx.tasks.plumbing.base_task import PeriodicBaseTask
 from diracx.tasks.plumbing.depends import NoTransaction
 from diracx.tasks.plumbing.enums import Priority, Size
-from diracx.tasks.plumbing.lock_registry import TRANSFORMATION
-from diracx.tasks.plumbing.locks import BaseLock, MutexLock, SharedRWLock
-from diracx.tasks.plumbing.retry_policies import ExponentialBackoff
 from diracx.tasks.plumbing.schedules import IntervalSeconds
 
+from .base import TransformationRunTask
+
 logger = logging.getLogger(__name__)
-
-
-class FeederRetryPolicy(ExponentialBackoff):
-    """Retry a feeder run, unless retrying cannot change its outcome.
-
-    A missing or broken plugin, invalid arguments, an unreadable bookmark and
-    a feeder yielding something other than a proposal fail the same way on
-    every attempt: they need an operator, not a retry.
-    """
-
-    def schedule_retry(self, attempt: int, exception: Exception) -> datetime | None:
-        """Schedule a retry with exponential backoff, or none for a permanent error.
-
-        Args:
-            attempt: The current retry attempt number (starting from 1).
-            exception: The exception that made the run fail.
-
-        Returns:
-            The time of the next retry, or None if the run is not retried.
-        """
-        if isinstance(
-            exception,
-            (
-                ConfigurationError,
-                InvalidFeederStateError,
-                TypeError,
-            ),
-        ):
-            return None
-        return super().schedule_retry(attempt, exception)
 
 
 @dataclasses.dataclass
@@ -101,7 +65,7 @@ class FeederSweepTask(PeriodicBaseTask):
 
 
 @dataclasses.dataclass
-class FeedTransformationTask(BaseTask):
+class FeedTransformationTask(TransformationRunTask):
     """Run one transformation's feeder once, with ``feed_transformation``.
 
     The transformation may have changed since the sweep listed it: a run for
@@ -109,38 +73,7 @@ class FeedTransformationTask(BaseTask):
     that no longer exists, does nothing.
     """
 
-    priority = Priority.NORMAL
-    size = Size.MEDIUM
-    retry_policy = FeederRetryPolicy(base_delay_seconds=30, max_retries=3)
-
-    # Kept as a string: task arguments are serialised with msgpack, which
-    # does not know UUIDs
-    transformation_id: str
-
-    def __post_init__(self) -> None:
-        """Write ``transformation_id`` in the canonical form of its UUID.
-
-        The lock keys are built from the string, so two spellings of one
-        UUID, such as upper case or without hyphens, would otherwise take
-        different locks on the same transformation.
-        """
-        self.transformation_id = str(UUID(self.transformation_id))
-
-    @property
-    def execution_locks(self) -> list[BaseLock]:
-        """Return the locks a feeder run holds on its transformation.
-
-        The mutex keeps two feeder runs for one transformation apart while
-        letting its packer run alongside; the shared status lock holds off
-        status changes, which take the exclusive side, until the run ends.
-
-        Returns:
-            The feeder mutex and the shared status lock.
-        """
-        return [
-            MutexLock(TRANSFORMATION, self.transformation_id, "feeder"),
-            SharedRWLock(TRANSFORMATION, self.transformation_id, "status"),
-        ]
+    role: ClassVar[str] = "feeder"
 
     async def execute(
         self,
