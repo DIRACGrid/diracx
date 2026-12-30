@@ -27,9 +27,9 @@ class TransformationRunRetryPolicy(ExponentialBackoff):
 
     The errors in ``permanent_errors`` fail the same way on every attempt: they
     need an operator, not a retry. By default these are a missing or broken
-    plugin, invalid arguments, an unreadable bookmark, and a plugin yielding
-    something other than a proposal. Anything else is retried with exponential
-    backoff. Subclasses can extend the tuple with permanent errors of their own.
+    plugin, invalid arguments, and a plugin yielding something other than a
+    proposal. Anything else is retried with exponential backoff. Subclasses can
+    extend the tuple with permanent errors of their own.
     """
 
     permanent_errors: ClassVar[tuple[type[Exception], ...]] = (
