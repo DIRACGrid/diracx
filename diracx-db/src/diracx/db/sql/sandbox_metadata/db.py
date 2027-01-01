@@ -75,21 +75,27 @@ class SandboxMetadataDB(BaseSQLDB):
         return (await self.conn.execute(stmt)).scalar_one_or_none()
 
     async def insert_owner(self, user: UserInfo) -> int:
-        """Insert an owner record for a user.
+        """Insert an owner record for a user, or return the existing ID on race.
 
         Args:
             user: User whose ownership record should be inserted.
 
         Returns:
-            Database identifier assigned to the new owner.
+            Database identifier assigned to the owner.
         """
         stmt = insert(SBOwners).values(
             Owner=user.preferred_username,
             OwnerGroup=user.dirac_group,
             VO=user.vo,
         )
-        result = await self.conn.execute(stmt)
-        return result.lastrowid
+        try:
+            result = await self.conn.execute(stmt)
+            return result.lastrowid
+        except IntegrityError:
+            owner_id = await self.get_owner_id(user)
+            if owner_id is None:
+                raise
+            return owner_id
 
     @staticmethod
     def get_pfn(bucket_name: str, user: UserInfo, sandbox_info: SandboxInfo) -> str:
