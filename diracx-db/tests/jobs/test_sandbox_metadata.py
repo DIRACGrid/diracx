@@ -256,3 +256,20 @@ async def test_get_sandbox_owner_id(sandbox_metadata_db: SandboxMetadataDB):
             "not_found", sandbox_se
         )
     assert sb_owner_id is None
+
+async def test_insert_owner_duplicate(sandbox_metadata_db: SandboxMetadataDB):
+    user_info = UserInfo(
+        sub="vo:sub",
+        preferred_username="user1",
+        dirac_group="group1",
+        vo="vo",
+    )
+    async with sandbox_metadata_db:
+        owner_id_1 = await sandbox_metadata_db.insert_owner(user_info)
+
+    async with sandbox_metadata_db:
+        owner_id_2 = await sandbox_metadata_db.insert_owner(user_info)
+
+    assert owner_id_1 == owner_id_2
+    async with sandbox_metadata_db:
+        assert await sandbox_metadata_db.get_owner_id(user_info) == owner_id_1
